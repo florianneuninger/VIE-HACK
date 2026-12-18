@@ -1,4 +1,4 @@
-import type { Agent, ClaimKind, Person, Project, Task, TaskStatus } from "./types";
+import type { Agent, ClaimKind, Person, Project, Task, TaskStatus } from "./types.ts";
 
 export function allAgents(project: Project): { person: Person; agent: Agent }[] {
   return project.people.flatMap((person) => person.agents.map((agent) => ({ person, agent })));
