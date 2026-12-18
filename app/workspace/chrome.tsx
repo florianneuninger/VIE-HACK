@@ -13,13 +13,16 @@ export function Chrome(props: {
     <header
       className={`ws-sans t-${theme}`}
       style={{
-        height: 44,
+        minHeight: 44,
+        height: "auto",
         flex: "0 0 auto",
         boxSizing: "border-box",
         display: "flex",
         alignItems: "center",
-        gap: 14,
-        padding: "0 16px",
+        flexWrap: "wrap",
+        gap: 10,
+        rowGap: 6,
+        padding: "6px 16px",
         background: "var(--chrome)",
         borderBottom: "1px solid var(--line)",
         color: "var(--fg)",
@@ -107,7 +110,7 @@ export function Chrome(props: {
           </h1>
         </nav>
       ) : null}
-      <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 10, flex: "0 0 auto" }}>
+      <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 10, flex: "0 0 auto", maxWidth: "100%" }}>
         <p style={{ margin: 0, fontSize: 12, lineHeight: 1.4, color: "var(--fg3)" }}>Sample data · not connected</p>
         <button
           type="button"
