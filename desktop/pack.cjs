@@ -37,9 +37,11 @@ fs.rmSync(path.join(resources, "default_app.asar"), { force: true });
 
 const appDir = path.join(resources, "app");
 fs.mkdirSync(appDir, { recursive: true });
-for (const file of ["main.cjs", "preload.cjs"]) {
+for (const file of ["main.cjs", "preload.cjs", "icon.png"]) {
   fs.copyFileSync(path.join(__dirname, file), path.join(appDir, file));
 }
+// The Crowd Controll icon replaces Electron's own.
+fs.copyFileSync(path.join(__dirname, "icon.icns"), path.join(resources, "electron.icns"));
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
 fs.writeFileSync(
   path.join(appDir, "package.json"),
@@ -57,6 +59,11 @@ try {
 }
 set("CFBundleIdentifier", BUNDLE_ID);
 set("CFBundleShortVersionString", pkg.version);
+try {
+  set("CFBundleIconFile", "electron.icns");
+} catch {
+  execFileSync("/usr/libexec/PlistBuddy", ["-c", "Add :CFBundleIconFile string electron.icns", plist]);
+}
 
 // Editing the bundle breaks Electron's signature. Sign it again for this machine.
 execFileSync("codesign", ["--force", "--deep", "--sign", "-", target], { stdio: "inherit" });

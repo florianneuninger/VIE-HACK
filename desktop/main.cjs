@@ -390,6 +390,7 @@ function createMainWindow() {
     minHeight: 700,
     show: false,
     title: PRODUCT,
+    ...(process.platform !== "darwin" ? { icon: path.join(__dirname, "icon.png") } : {}),
     backgroundColor: "#f4f4f5",
     ...(process.platform === "darwin" ? { titleBarStyle: "hidden", trafficLightPosition: { x: 16, y: 16 } } : {}),
     webPreferences: {
@@ -613,6 +614,8 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(() => {
+    const dockIcon = path.join(__dirname, "icon.png");
+    if (process.platform === "darwin" && app.dock && fs.existsSync(dockIcon)) app.dock.setIcon(dockIcon);
     buildMenu();
     registerBridge();
     void boot();
