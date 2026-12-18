@@ -383,7 +383,7 @@ function HarnessList(props: { harnesses: HarnessInfo[]; onChange: (harnesses: Ha
           </button>
         </div>
         <span style={{ fontSize: 12, color: "var(--fg3)" }}>
-          Any terminal coding agent works. It starts in its own worktree and branch, with the workspace tools attached.
+          Any command-line coding agent works. It runs in the background in its own worktree and branch, with the workspace tools attached, and you talk to it in the app.
         </span>
         <Inline error={addError} note={null} />
       </form>

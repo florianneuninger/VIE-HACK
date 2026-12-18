@@ -125,6 +125,8 @@ export const LOCAL_ONLY_OPS = new Set([
   "remove_project",
   "start_agent",
   "stop_agent",
+  "chat_send",
+  "chat_read",
 ]);
 
 export function assertHttpOp(op: string, options: { hosted?: boolean } = {}): void {

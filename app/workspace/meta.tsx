@@ -169,7 +169,7 @@ export function MetaRail(props: {
                   {starting ? "Starting…" : "Start agent"}
                 </button>
                 <p style={quiet}>
-                  Each agent gets its own branch and worktree, and opens in Terminal. <a href="/workspace/setup">Set up harnesses</a>
+                  Each agent gets its own branch and worktree. You talk to it here, in the app. <a href="/workspace/setup">Set up harnesses</a>
                 </p>
               </fieldset>
             ) : (

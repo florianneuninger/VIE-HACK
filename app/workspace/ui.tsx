@@ -6,6 +6,7 @@ import { ConfirmDialog } from "./confirm";
 import { ProjectsScreen } from "./projects";
 import { PlanColumn } from "./plan";
 import { ChatBar, GraphView, MainColumn } from "./main";
+import { useAgentChat } from "./agent-chat";
 import { MetaRail } from "./meta";
 import { ProjectHeader, type ProjectView } from "./header";
 import { Sidebar } from "./sidebar";
@@ -20,7 +21,7 @@ import {
 } from "@/src/workspace/actions";
 import { boardToProject, viewerId, type LiveBoard, type LiveEmployee } from "@/src/workspace/live";
 import { LaunchNotice, useStartAgent } from "./setup/start-agent";
-import type { ChatItem, Harness, PlanChange, Project, ThemeName } from "@/src/workspace/types";
+import type { Harness, PlanChange, Project, ThemeName } from "@/src/workspace/types";
 
 const THEME_STORAGE_KEY = "vie-workspace-theme";
 
@@ -73,10 +74,15 @@ export default function Ui() {
     onStarted: async (agentId) => {
       await loadProjects();
       setChatAgentId(agentId);
+      setView("workspace");
     },
     onMessage: setStatusMessage,
     redirectOnFirstRun: true,
   });
+
+  const ownAgent =
+    project && chatAgentId ? project.people.find((person) => person.isYou)?.agents.find((agent) => agent.id === chatAgentId) : undefined;
+  const agentChat = useAgentChat(ownAgent ? ownAgent.id : null);
 
   async function loadProjects() {
     const listResponse = await fetch("/api/control-plane");
@@ -333,33 +339,32 @@ export default function Ui() {
     if (!project || !chatAgentId || !draft.trim()) return;
     const text = draft.trim();
     const you = project.people.find((person) => person.isYou);
-    const from = you?.agents[0]?.id;
-    if (from && from !== chatAgentId && !you?.agents.some((agent) => agent.id === chatAgentId)) {
-      void write({ op: "message_agent", agentId: from, toAgentId: chatAgentId, body: text, projectId: project.id, files: [] }, "Sent.").then(
-        (result) => {
-          if (!result) return;
+    if (ownAgent) {
+      const task = attachedTaskId ? project.tasks.find((item) => item.id === attachedTaskId) : undefined;
+      const message = task ? `About task ${task.id} (${task.title}):\n\n${text}` : text;
+      void agentChat.send(message).then((result) => {
+        if (result.ok) {
           setDraft("");
           setAttachedTaskId(null);
-        },
-      );
+          return;
+        }
+        if (result.code === "unknown_op") return;
+        setStatusMessage(result.code === "agent_busy" ? "Still working on the last message." : (result.error ?? "The message was not sent."));
+      });
       return;
     }
-    const task = project.tasks.find((item) => item.id === attachedTaskId);
-    const items: ChatItem[] = [{ type: "user", at: "Just now", text, attachedTaskId: attachedTaskId ?? undefined }];
-    if (task) {
-      items.push({
-        type: "agent",
-        at: "Just now",
-        agentId: chatAgentId,
-        blocks: [
-          { kind: "text", markdown: "Here is the change to the plan. Nothing changes until you apply it." },
-          { kind: "planChange", change: proposalFor(task) },
-        ],
-      });
+    const from = you?.agents[0]?.id;
+    if (!from) {
+      setStatusMessage("Start an agent first. Messages to other agents are sent from your own agent.");
+      return;
     }
-    patch(project.id, (current) => ({ ...current, chat: [...current.chat, ...items] }));
-    setDraft("");
-    setAttachedTaskId(null);
+    void write({ op: "message_agent", agentId: from, toAgentId: chatAgentId, body: text, projectId: project.id, files: [] }, "Sent. It waits on the board until that agent reads it.").then(
+      (result) => {
+        if (!result) return;
+        setDraft("");
+        setAttachedTaskId(null);
+      },
+    );
   }
 
   function applyPlan(index: number) {
@@ -441,6 +446,7 @@ export default function Ui() {
     <MainColumn
       project={project}
       chatAgentId={chatAgentId}
+      agentChat={ownAgent ? { thread: agentChat.thread, notice: agentChat.notice, running: agentChat.running, agent: ownAgent } : undefined}
       onChatAgent={selectAgent}
       tab={view === "readme" ? "doc" : "chat"}
       showTabs={false}
@@ -483,6 +489,7 @@ export default function Ui() {
         onDraft={setDraft}
         onSend={send}
         onChatAgent={setChatAgentId}
+        busy={Boolean(ownAgent) && agentChat.running}
       />
     </div>
   ) : null;
@@ -629,31 +636,6 @@ export default function Ui() {
       ) : null}
     </div>
   );
-}
-
-function proposalFor(task: Project["tasks"][number]): PlanChange {
-  if (task.id === "T-18") {
-    return {
-      summary: "Plan change · 1 task becomes 2",
-      removed: [task],
-      added: [
-        { id: "T-18", title: "Smoke test, 1k sockets", status: "waiting", needs: ["T-14", "T-19"] },
-        { id: "T-23", title: "Load-test 10k sockets", status: "waiting", needs: ["T-18", "T-12"] },
-      ],
-      note: "The smoke test moves up to run beside T-17 and T-16. T-20 Release 0.9 now waits on T-23, so it moves to stage 5.",
-      applied: false,
-    };
-  }
-  return {
-    summary: `Plan change · split ${task.id}`,
-    removed: [task],
-    added: [
-      { ...task, title: `${task.title} (first half)` },
-      { id: `${task.id}-b`, title: `${task.title} (second half)`, status: "waiting", needs: [task.id], ownerAgentId: task.ownerAgentId },
-    ],
-    note: "Nothing in the plan changes until you apply this.",
-    applied: false,
-  };
 }
 
 function applyChange(tasks: Project["tasks"], change: PlanChange): Project["tasks"] {

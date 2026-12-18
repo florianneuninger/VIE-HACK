@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -9,7 +9,7 @@ import { assertHttpOp } from "./http";
 import type { DispatchContext, Ports } from "./perform";
 import { perform } from "./perform";
 import type { SetupPorts } from "./setup";
-import type { HarnessInfo, SetupStatus, StartAgentResult } from "./setup-types";
+import type { ChatThread, HarnessInfo, SetupStatus, StartAgentResult } from "./setup-types";
 import { readControlPlane } from "./store";
 
 const now = "2026-12-18T15:00:00.000Z";
@@ -163,7 +163,7 @@ test("add_project attaches once, start_agent opens a session, stop_agent ends it
 
     const result = (await perform(
       ctx(dataPath),
-      { op: "start_agent", projectId: added.project.id, harnessId: "claude-code", task: "Fix the cart total" },
+      { op: "start_agent", projectId: added.project.id, harnessId: "claude-code" },
       ports,
       setup,
     )) as StartAgentResult;
@@ -171,12 +171,22 @@ test("add_project attaches once, start_agent opens a session, stop_agent ends it
     assert.equal(result.agent.harnessId, "claude-code");
     assert.match(result.agent.branch ?? "", /^agent\/claude-code\//);
     assert.match(result.launch.command, /--mcp-config/);
-    assert.equal(opened.length, 1);
-    const script = await readFile(opened[0] ?? "", "utf8");
-    assert.match(script, /^#!\/bin\/zsh -l/);
-    assert.match(script, new RegExp(`export VIE_AGENT_ID=${result.agent.id}`));
-    assert.match(script, /'Fix the cart total'$/m);
-    assert.equal(((await stat(opened[0] ?? "")).mode & 0o777).toString(8), "755");
+    assert.match(result.launch.detail, /in the chat/);
+    // No terminal: the conversation lives in the app.
+    assert.equal(opened.length, 0);
+    const empty = (await perform(ctx(dataPath), { op: "chat_read", agentId: result.agent.id }, ports, setup)) as ChatThread;
+    assert.deepEqual(empty, { agentId: result.agent.id, running: false, items: [] });
+    // The fake harness path does not exist, so the turn ends with a readable error, not a crash.
+    await perform(ctx(dataPath), { op: "chat_send", agentId: result.agent.id, text: "Fix the cart total" }, ports, setup);
+    let thread: ChatThread = empty;
+    for (let i = 0; i < 50 && (thread.items.length < 2 || thread.running); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      thread = (await perform(ctx(dataPath), { op: "chat_read", agentId: result.agent.id }, ports, setup)) as ChatThread;
+    }
+    assert.equal(thread.running, false);
+    assert.deepEqual(thread.items.map((item) => item.role), ["user", "error"]);
+    assert.equal(thread.items[0]?.text, "Fix the cart total");
+    await new Promise((resolve) => setTimeout(resolve, 50));
 
     let state = await readControlPlane(dataPath, now);
     const agent = state.agents.find((item) => item.id === result.agent.id);
@@ -208,7 +218,7 @@ test("add_project attaches once, start_agent opens a session, stop_agent ends it
 
 test("a custom harness starts with its own command", async () => {
   await withDir("custom", async (dir, dataPath) => {
-    const { ports, setup, opened } = fakes(dir);
+    const { ports, setup } = fakes(dir);
     const added = (await perform(ctx(dataPath), { op: "add_project", localPath: path.join(dir, "shop") }, ports, setup)) as {
       project: { id: string };
     };
@@ -221,8 +231,7 @@ test("a custom harness starts with its own command", async () => {
       setup,
     )) as StartAgentResult;
     assert.match(result.agent.branch ?? "", /^agent\/custom\//);
-    const script = await readFile(opened[0] ?? "", "utf8");
-    assert.match(script, /exec \/bin\/aider --yes$/m);
+    assert.match(result.launch.command, /\/bin\/aider --yes$/);
     const state = await readControlPlane(dataPath, now);
     const agent = state.agents.find((item) => item.id === result.agent.id);
     assert.equal(agent?.kind, "custom");

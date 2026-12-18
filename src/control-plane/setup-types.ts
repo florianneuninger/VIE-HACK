@@ -14,6 +14,8 @@
  *   remove_project  { projectId }                  -> { ok: true }
  *   start_agent     { projectId, harnessId, task? } -> StartAgentResult
  *   stop_agent      { agentId }                    -> { ok: true }
+ *   chat_send       { agentId, text }              -> { ok: true }   (runs one turn of that agent in the background)
+ *   chat_read       { agentId }                    -> ChatThread
  */
 
 export type HarnessKind = "claude-code" | "codex" | "grok-build" | "custom";
@@ -68,6 +70,22 @@ export interface StartAgentResult {
     /** The shell command that starts the session, so it can be copied when no terminal opened. */
     command: string;
   };
+}
+
+/** One line of the in-app conversation with your own agent. */
+export interface ChatEntry {
+  id: string;
+  /** user: what you typed. agent: its reply (markdown). tool: one line per tool use, e.g. "Edit src/a.js". error: a failed turn. */
+  role: "user" | "agent" | "tool" | "error";
+  text: string;
+  at: string;
+}
+
+export interface ChatThread {
+  agentId: string;
+  /** True while the agent is working on the last message. */
+  running: boolean;
+  items: ChatEntry[];
 }
 
 /** What the Electron preload puts on `window.vie`. Absent in a normal browser. */

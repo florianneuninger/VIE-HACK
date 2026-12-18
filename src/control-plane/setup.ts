@@ -1,9 +1,10 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import type { Employee } from "@/src/types/control-plane";
+import { readChat, sendChat, stopChat, type ChatTurnInput } from "./chat";
 import { ControlPlaneError } from "./errors";
 import {
   addCustomHarness,
@@ -12,7 +13,6 @@ import {
   listHarnesses,
   removeCustomHarness,
   sessionCommandLine,
-  sessionScript,
   slugify,
   type HarnessProbe,
   type SessionInput,
@@ -37,6 +37,8 @@ export const SETUP_OPS = new Set([
   "remove_project",
   "start_agent",
   "stop_agent",
+  "chat_send",
+  "chat_read",
 ]);
 
 export interface SetupPorts {
@@ -325,8 +327,17 @@ export async function performSetup(
 
   if (op === "start_agent") return startAgent(ctx, body, ports, setup);
 
+  if (op === "chat_read") return readChat(home, text(body.agentId, "agentId"));
+
+  if (op === "chat_send") {
+    const agentId = text(body.agentId, "agentId");
+    const message = text(body.text, "text");
+    return sendChat(home, agentId, message, await chatTurnFor(ctx, agentId, ports, setup));
+  }
+
   if (op === "stop_agent") {
     const agentId = text(body.agentId, "agentId");
+    await stopChat(home, agentId).catch(() => undefined);
     await updateState(ctx.dataPath, ctx.now, (state) => {
       const agent = state.agents.find((item) => item.id === agentId);
       if (!agent) throw new ControlPlaneError("unknown_agent", `Unknown agent ${agentId}.`);
@@ -429,22 +440,70 @@ async function startAgent(
     nodePath: process.execPath,
     task,
   };
-  const scriptPath = path.join(setupHome(ctx), "sessions", `${agentId}.command`);
-  await mkdir(path.dirname(scriptPath), { recursive: true });
-  await writeFile(scriptPath, sessionScript(harness, session), { encoding: "utf8", mode: 0o755 });
-  await chmod(scriptPath, 0o755);
-  const opened = await setup.openTerminal(scriptPath);
   const command = sessionCommandLine(harness, session);
+  if (task) {
+    await sendChat(setupHome(ctx), agentId, task, {
+      harness,
+      session,
+      logPath: path.join(setupHome(ctx), "logs", `${agentId}.chat.log`),
+      env: chatEnv(session),
+    }).catch(() => undefined);
+  }
   return {
     agent: { id: agentId, projectId, branch: created.branch, worktree: created.worktreePath, harnessId: harness.id },
     launch: {
-      started: opened.opened,
-      detail: opened.opened
-        ? `${harness.label} opened in Terminal on ${created.branch}.`
-        : `${harness.label} is ready on ${created.branch}. ${opened.detail} Run the command in a terminal to start it.`,
+      started: true,
+      detail: task
+        ? `${harness.label} started on ${created.branch} and is working on your message.`
+        : `${harness.label} is ready on ${created.branch}. Tell it what to do in the chat.`,
       command,
     },
   };
+}
+
+function chatEnv(session: SessionInput): NodeJS.ProcessEnv {
+  return {
+    ...process.env,
+    VIE_AGENT_ID: session.agentId,
+    VIE_PROJECT_ID: session.projectId,
+    VIE_DATA_PATH: session.dataPath,
+    VIE_REPO_ROOT: session.repoRoot,
+  };
+}
+
+/** Everything one background turn needs: the harness, the worktree, the board tools and the rules. */
+async function chatTurnFor(ctx: DispatchContext, agentId: string, ports: Ports, setup: SetupPorts): Promise<ChatTurnInput> {
+  const state = await readControlPlane(ctx.dataPath, ctx.now);
+  const agent = state.agents.find((item) => item.id === agentId);
+  if (!agent) throw new ControlPlaneError("unknown_agent", `Unknown agent ${agentId}.`);
+  const profile = await profileOf(ctx, state);
+  if (!profile || agent.employeeId !== profile.employeeId) {
+    throw new ControlPlaneError("forbidden", "You can only talk to your own agents here. Send a message to the others instead.");
+  }
+  if (agent.status === "done") throw new ControlPlaneError("agent_stopped", "This agent was stopped. Start a new one.");
+  if (!agent.projectId || !agent.worktree || !agent.branch) {
+    throw new ControlPlaneError("checkout_required", "This agent has no worktree.");
+  }
+  const project = projectById(state, agent.projectId);
+  const harness = await findHarness(setupHome(ctx), agent.harnessId ?? agent.kind, setup.probe);
+  if (!harness.available) throw new ControlPlaneError("harness_missing", `${harness.label} is not installed.`);
+  await setup.ensureMcpBundle().catch(() => undefined);
+  const mcpConfigPath = await ports.writeMcpConfig({ agentId, projectId: agent.projectId, dataPath: ctx.dataPath });
+  const session: SessionInput = {
+    agentId,
+    projectId: agent.projectId,
+    projectName: project.name,
+    branch: agent.branch,
+    defaultBranch: project.defaultBranch,
+    worktree: agent.worktree,
+    dataPath: ctx.dataPath,
+    repoRoot: repoRoot(),
+    mcpConfigPath,
+    mcpBundlePath: mcpBundlePath(),
+    nodePath: process.execPath,
+    task: null,
+  };
+  return { harness, session, logPath: path.join(setupHome(ctx), "logs", `${agentId}.chat.log`), env: chatEnv(session) };
 }
 
 /** github.com/a/b, https://github.com/a/b.git and git@github.com:a/b.git are the same repository. */

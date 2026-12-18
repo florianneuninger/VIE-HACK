@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import type { HarnessInfo, SetupStatus, StartAgentResult } from "@/src/control-plane/setup-types";
 import type { Harness } from "@/src/workspace/types";
 import { quietButton } from "../bits";
-import { copyText, errorText, SetupApiError, setupOp } from "./api";
+import { errorText, SetupApiError, setupOp } from "./api";
 
 export const harnessIds: Record<Harness, string> = {
   "Claude Code": "claude-code",
@@ -83,7 +83,6 @@ export function useStartAgent(options: {
       const result = await setupOp<StartAgentResult>("start_agent", { projectId, harnessId: idFor(harness) });
       const message = result.launch.detail;
       onMessage(message);
-      if (!result.launch.started) setNotice({ message, command: result.launch.command, setupLink: false });
       await onStarted(result.agent.id);
     } catch (error) {
       const message = errorText(error, `${harness} did not start.`);
@@ -99,39 +98,13 @@ export function useStartAgent(options: {
   return { start, starting, unavailable, notice, options: pickerOptions };
 }
 
-/** The copyable command or the setup link under a launch message. */
+/** The setup link under a launch message, when the profile or the checkout is missing. */
 export function LaunchNotice(props: { notice: LaunchNoticeState | null; message: string }) {
   const { notice, message } = props;
-  const [copied, setCopied] = useState(false);
-  if (!notice || notice.message !== message) return null;
-  if (notice.setupLink) {
-    return (
-      <a href="/workspace/setup" style={{ ...quietButton, display: "inline-flex", alignItems: "center", textDecoration: "none" }}>
-        Open setup
-      </a>
-    );
-  }
-  if (!notice.command) return null;
+  if (!notice || notice.message !== message || !notice.setupLink) return null;
   return (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: 8, flex: "1 1 100%", minWidth: 0 }}>
-      <code
-        className="ws-mono"
-        style={{ fontSize: 12, padding: "4px 8px", borderRadius: 6, background: "var(--panel2)", border: "1px solid var(--line)", color: "var(--fg)", overflowX: "auto", whiteSpace: "nowrap", minWidth: 0, flex: "1 1 auto" }}
-      >
-        {notice.command}
-      </code>
-      <button
-        type="button"
-        onClick={() => {
-          void copyText(notice.command ?? "").then((ok) => {
-            setCopied(ok);
-            if (ok) window.setTimeout(() => setCopied(false), 1500);
-          });
-        }}
-        style={{ ...quietButton, flex: "0 0 auto" }}
-      >
-        {copied ? "Copied" : "Copy command"}
-      </button>
-    </span>
+    <a href="/workspace/setup" style={{ ...quietButton, display: "inline-flex", alignItems: "center", textDecoration: "none" }}>
+      Open setup
+    </a>
   );
 }
