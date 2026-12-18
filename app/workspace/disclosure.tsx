@@ -10,7 +10,7 @@ export function Disclosure(props: { label: string; children: ReactNode }) {
 
   return (
     <section>
-      <h3 style={{ margin: 0, fontSize: 13, fontWeight: 500, lineHeight: 1.4 }}>
+      <h3 style={{ margin: 0, width: "100%", fontSize: 14, fontWeight: 700, lineHeight: 1.4 }}>
         <button type="button" id={buttonId} aria-expanded={open} aria-controls={panelId} onClick={() => setOpen((current) => !current)} style={buttonStyle}>
           <Caret open={open} />
           {props.label}
@@ -32,19 +32,20 @@ function Caret({ open }: { open: boolean }) {
 }
 
 const buttonStyle: CSSProperties = {
-  display: "inline-flex",
+  display: "flex",
+  width: "100%",
   alignItems: "center",
-  gap: 6,
+  gap: 8,
   minHeight: 32,
   boxSizing: "border-box",
-  padding: "0 10px",
+  padding: "8px 4px",
   borderRadius: 8,
-  border: "1px solid var(--border-strong)",
-  background: "var(--panel)",
+  border: 0,
+  background: "transparent",
   color: "var(--fg)",
   font: "inherit",
-  fontSize: 13,
-  fontWeight: 500,
+  fontSize: 14,
+  fontWeight: 700,
   textAlign: "left",
   cursor: "pointer",
 };

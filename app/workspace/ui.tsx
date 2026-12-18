@@ -4,9 +4,12 @@ import { useEffect, useState } from "react";
 import { Chrome } from "./chrome";
 import { ConfirmDialog } from "./confirm";
 import { ProjectsScreen } from "./projects";
-import { AgentsColumn } from "./agents";
 import { PlanColumn } from "./plan";
-import { MainColumn } from "./main";
+import { ChatBar, GraphView, MainColumn } from "./main";
+import { MetaRail } from "./meta";
+import { ProjectHeader, type ProjectView } from "./header";
+import { Sidebar } from "./sidebar";
+import { findAgent } from "@/src/workspace/derive";
 import {
   describeHandoff,
   describeReleaseTask,
@@ -56,7 +59,6 @@ export default function Ui() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [chatAgentId, setChatAgentId] = useState<string | null>(null);
   const [harness, setHarness] = useState<Harness>("Claude Code");
-  const [tab, setTab] = useState<"chat" | "graph" | "doc">("chat");
   const [docPath, setDocPath] = useState<string | null>(null);
   const [docMode, setDocMode] = useState<"preview" | "edit">("preview");
   const [docDraft, setDocDraft] = useState("");
@@ -65,6 +67,10 @@ export default function Ui() {
   const [attachedTaskId, setAttachedTaskId] = useState<string | null>(null);
   const [settledNote, setSettledNote] = useState<string | null>(null);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [view, setView] = useState<ProjectView>("workspace");
+  const [navOpen, setNavOpen] = useState(true);
+  const [metaOpen, setMetaOpen] = useState(true);
+  const [showGraph, setShowGraph] = useState(false);
 
   const project = projects.find((item) => item.id === openId) ?? null;
 
@@ -76,7 +82,20 @@ export default function Ui() {
       if (!readStoredTheme()) apply();
     };
     media.addEventListener("change", onChange);
-    return () => media.removeEventListener("change", onChange);
+    const navQuery = window.matchMedia("(max-width: 1080px)");
+    const metaQuery = window.matchMedia("(max-width: 860px)");
+    const applyLayout = () => {
+      setNavOpen(!navQuery.matches);
+      setMetaOpen(!metaQuery.matches);
+    };
+    applyLayout();
+    navQuery.addEventListener("change", applyLayout);
+    metaQuery.addEventListener("change", applyLayout);
+    return () => {
+      media.removeEventListener("change", onChange);
+      navQuery.removeEventListener("change", applyLayout);
+      metaQuery.removeEventListener("change", applyLayout);
+    };
   }, []);
 
   useEffect(() => {
@@ -84,7 +103,7 @@ export default function Ui() {
     const body = document.body;
     const shell = document.querySelector<HTMLElement>(".ws-root");
     const measured = shell ? getComputedStyle(shell).backgroundColor : "";
-    const fallback = theme === "dark" ? "#14161a" : "#f4f4f5";
+    const fallback = theme === "dark" ? "#1d2125" : "#f7f8fa";
     const background = measured && measured !== "transparent" && measured !== "rgba(0, 0, 0, 0)" ? measured : fallback;
     const scheme = theme === "dark" ? "dark" : "light";
     const previous = {
@@ -140,8 +159,10 @@ export default function Ui() {
     const you = next?.people.find((person) => person.isYou);
     setOpenId(id);
     setChatAgentId(you?.agents[0]?.id ?? null);
-    setTab("chat");
+    setView("workspace");
+    setShowGraph(false);
     setDocPath(null);
+    if (window.matchMedia("(max-width: 1080px)").matches) setNavOpen(false);
     setSettledNote(null);
     setAttachedTaskId(null);
     setSelectedTaskId(null);
@@ -155,7 +176,21 @@ export default function Ui() {
     setDocDraft(doc?.body ?? "");
     setDocSaved(doc?.body ?? "");
     setDocMode("preview");
-    setTab("doc");
+    setView("readme");
+  }
+
+  function showReadme() {
+    if (!project) return;
+    if (!docPath) {
+      const doc = project.docs.find((item) => item.path === "README.md") ?? project.docs[0];
+      if (doc) {
+        setDocPath(doc.path);
+        setDocDraft(doc.body);
+        setDocSaved(doc.body);
+        setDocMode("preview");
+      }
+    }
+    setView("readme");
   }
 
   function commit(result: ActionResult) {
@@ -243,7 +278,6 @@ export default function Ui() {
       ),
     }));
     setChatAgentId(id);
-    setTab("chat");
   }
 
   function send() {
@@ -311,7 +345,7 @@ export default function Ui() {
 
   function editTask(taskId: string) {
     setAttachedTaskId(taskId);
-    setTab("chat");
+    setView("workspace");
     const task = project?.tasks.find((item) => item.id === taskId);
     if (task?.id === "T-18") {
       setDraft(
@@ -333,102 +367,189 @@ export default function Ui() {
 
   const feedback = undo?.announcement ?? statusMessage;
 
+  const currentTaskId = project ? findAgent(project, chatAgentId ?? undefined)?.agent.taskId ?? null : null;
+
+  function selectAgent(id: string) {
+    setChatAgentId(id);
+    setView("workspace");
+  }
+
+  const main = project ? (
+    <MainColumn
+      project={project}
+      chatAgentId={chatAgentId}
+      onChatAgent={selectAgent}
+      tab={view === "readme" ? "doc" : "chat"}
+      showTabs={false}
+      showChatbar={false}
+      docPath={docPath}
+      docMode={docMode}
+      onOpenDoc={openDoc}
+      onOpenGraph={() => {
+        setShowGraph(true);
+        setView("plan");
+      }}
+      onOpenChat={() => setView("workspace")}
+      onCloseTab={() => setView("workspace")}
+      onDocMode={setDocMode}
+      docDraft={docDraft}
+      docDirty={docDraft !== docSaved}
+      onDocDraft={setDocDraft}
+      onSaveDoc={saveDoc}
+      onDiscardDoc={() => setDocDraft(docSaved)}
+      draft={draft}
+      onDraft={setDraft}
+      onSend={send}
+      attachedTaskId={attachedTaskId}
+      onApplyPlan={applyPlan}
+      onDiscardPlan={discardPlan}
+      settledNote={settledNote}
+      onSettle={requestSettle}
+      selectedTaskId={selectedTaskId}
+      onSelectTask={setSelectedTaskId}
+    />
+  ) : null;
+
+  const chatbar = project ? (
+    <div className="ws-chatbar">
+      <ChatBar
+        project={project}
+        chatAgentId={chatAgentId}
+        draft={draft}
+        attachedTaskId={attachedTaskId}
+        onDraft={setDraft}
+        onSend={send}
+        onChatAgent={setChatAgentId}
+      />
+    </div>
+  ) : null;
+
   return (
     <div className={`ws-root ws-sans ${theme === "dark" ? "t-dark" : "t-light"}`}>
-      <Chrome theme={theme} onToggleTheme={toggleTheme} repo={project?.name} onProjects={project ? () => setOpenId(null) : undefined} />
-      {feedback ? (
-        <div
-          role="status"
-          aria-live="polite"
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 12,
-            flexWrap: "wrap",
-            padding: "8px 16px",
-            borderBottom: "1px solid var(--line)",
-            background: "var(--panel)",
-            color: "var(--fg)",
-            fontSize: 13,
-            lineHeight: 1.45,
+      <div className="ws-frame">
+        <Sidebar
+          open={navOpen}
+          projects={projects}
+          openId={openId}
+          onAll={() => {
+            setOpenId(null);
+            if (window.matchMedia("(max-width: 1080px)").matches) setNavOpen(false);
           }}
-        >
-          <span style={{ flex: "1 1 240px" }}>{feedback}</span>
-          {undo ? (
-            <>
-              <button type="button" onClick={undoLast} style={{ height: 32, borderRadius: 999, border: "1px solid var(--btn)", background: "var(--btn)", color: "var(--on-btn)", padding: "0 14px", fontWeight: 500 }}>
-                Undo
-              </button>
-              <button type="button" onClick={() => setUndo(null)} style={{ height: 32, borderRadius: 999, border: "1px solid var(--border-strong)", background: "var(--panel)", color: "var(--fg)", padding: "0 14px", fontWeight: 500 }}>
-                Dismiss
-              </button>
-            </>
-          ) : null}
-        </div>
-      ) : (
-        <div className="sr-only" role="status" aria-live="polite" />
-      )}
-      {project === null ? (
-        <ProjectsScreen projects={projects} onOpen={openProject} />
-      ) : (
-        <div className="ws-columns">
-          <div className="ws-col ws-col-agents">
-            <AgentsColumn
-              project={project}
-              chatAgentId={chatAgentId}
-              harness={harness}
-              onHarness={setHarness}
-              onStart={startAgent}
-              onSelectAgent={(id) => {
-                setChatAgentId(id);
-                setTab("chat");
+          onOpen={openProject}
+        />
+        {navOpen ? (
+          <button type="button" className="ws-scrim" aria-label="Close projects" onClick={() => setNavOpen(false)} />
+        ) : null}
+        <div className="ws-stage">
+          <Chrome
+            theme={theme}
+            onToggleTheme={toggleTheme}
+            navOpen={navOpen}
+            onToggleNav={() => setNavOpen((current) => !current)}
+            repo={project?.name}
+            onProjects={project ? () => setOpenId(null) : undefined}
+          />
+          {feedback ? (
+            <div
+              role="status"
+              aria-live="polite"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                flexWrap: "wrap",
+                padding: "8px 16px",
+                borderBottom: "1px solid var(--line)",
+                background: "var(--panel)",
+                color: "var(--fg)",
+                fontSize: 14,
+                lineHeight: 1.45,
               }}
-            />
-          </div>
-          <div className="ws-col ws-col-main">
-            <MainColumn
-              project={project}
-              chatAgentId={chatAgentId}
-              onChatAgent={setChatAgentId}
-              tab={tab}
-              docPath={docPath}
-              docMode={docMode}
-              onOpenDoc={openDoc}
-              onOpenGraph={() => setTab("graph")}
-              onOpenChat={() => setTab("chat")}
-              onCloseTab={() => setTab("chat")}
-              onDocMode={setDocMode}
-              docDraft={docDraft}
-              docDirty={docDraft !== docSaved}
-              onDocDraft={setDocDraft}
-              onSaveDoc={saveDoc}
-              onDiscardDoc={() => setDocDraft(docSaved)}
-              draft={draft}
-              onDraft={setDraft}
-              onSend={send}
-              attachedTaskId={attachedTaskId}
-              onApplyPlan={applyPlan}
-              onDiscardPlan={discardPlan}
-              settledNote={settledNote}
-              onSettle={requestSettle}
-              selectedTaskId={selectedTaskId}
-              onSelectTask={setSelectedTaskId}
-            />
-          </div>
-          <div className="ws-col ws-col-plan">
-            <PlanColumn
-              project={project}
-              canAct={Boolean(project.people.find((person) => person.isYou)?.agents.length)}
-              selectedTaskId={selectedTaskId}
-              onTake={requestTake}
-              onRelease={requestRelease}
-              onHand={requestHandoff}
-              onEdit={editTask}
-              onOpenGraph={() => setTab("graph")}
-            />
-          </div>
+            >
+              <span style={{ flex: "1 1 240px" }}>{feedback}</span>
+              {undo ? (
+                <>
+                  <button type="button" onClick={undoLast} style={{ height: 32, borderRadius: 8, border: "1px solid var(--btn)", background: "var(--btn)", color: "var(--on-btn)", padding: "0 12px", fontWeight: 700 }}>
+                    Undo
+                  </button>
+                  <button type="button" onClick={() => setUndo(null)} style={{ height: 32, borderRadius: 8, border: "1px solid var(--border-strong)", background: "var(--panel)", color: "var(--fg)", padding: "0 12px", fontWeight: 600 }}>
+                    Dismiss
+                  </button>
+                </>
+              ) : null}
+            </div>
+          ) : (
+            <div className="sr-only" role="status" aria-live="polite" />
+          )}
+          {project === null ? (
+            <ProjectsScreen projects={projects} onOpen={openProject} />
+          ) : (
+            <>
+              <ProjectHeader
+                project={project}
+                view={view}
+                metaOpen={metaOpen}
+                onToggleMeta={() => setMetaOpen((current) => !current)}
+                onView={(next) => {
+                  if (next === "readme") showReadme();
+                  else setView(next);
+                }}
+              />
+              <div id={`ws-panel-${view}`} role="tabpanel" aria-labelledby={`ws-tab-${view}`} className="ws-project">
+                {view === "workspace" ? (
+                  <div className={`ws-issue ${metaOpen ? "is-meta-open" : ""}`}>
+                    <div className="ws-issue-main">
+                      {main}
+                      {chatbar}
+                    </div>
+                    {metaOpen ? (
+                      <MetaRail
+                        project={project}
+                        chatAgentId={chatAgentId}
+                        harness={harness}
+                        onHarness={setHarness}
+                        onStart={startAgent}
+                        onSelectAgent={selectAgent}
+                        onOpenPlan={() => setView("plan")}
+                      />
+                    ) : null}
+                  </div>
+                ) : null}
+                {view === "plan" ? (
+                  <div className="ws-issue-main">
+                    <div className={showGraph ? "ws-plan-layout" : "ws-plan-solo"}>
+                      <PlanColumn
+                        project={project}
+                        variant="page"
+                        currentTaskId={currentTaskId}
+                        canAct={Boolean(project.people.find((person) => person.isYou)?.agents.length)}
+                        selectedTaskId={selectedTaskId}
+                        onTake={requestTake}
+                        onRelease={requestRelease}
+                        onHand={requestHandoff}
+                        onEdit={editTask}
+                        onOpenGraph={() => setShowGraph((current) => !current)}
+                      />
+                      {showGraph ? (
+                        <div className="ws-plan-graph">
+                          <GraphView project={project} selectedTaskId={selectedTaskId} onSelectTask={setSelectedTaskId} />
+                        </div>
+                      ) : null}
+                    </div>
+                    {chatbar}
+                  </div>
+                ) : null}
+                {view === "readme" ? (
+                  <div className="ws-issue-main">
+                    {main}
+                    {chatbar}
+                  </div>
+                ) : null}
+              </div>
+            </>
+          )}
         </div>
-      )}
+      </div>
       {pending ? (
         <ConfirmDialog
           title={pending.copy.title}
