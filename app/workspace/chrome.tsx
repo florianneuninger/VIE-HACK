@@ -5,8 +5,9 @@ export function Chrome(props: {
   onToggleTheme: () => void;
   repo?: string;
   onProjects?: () => void;
+  setupHref?: string;
 }) {
-  const { theme, onToggleTheme, repo, onProjects } = props;
+  const { theme, onToggleTheme, repo, onProjects, setupHref } = props;
   const dark = theme === "dark";
 
   return (
@@ -112,6 +113,11 @@ export function Chrome(props: {
       ) : null}
       <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 10, flex: "0 0 auto", maxWidth: "100%" }}>
         <p style={{ margin: 0, fontSize: 12, lineHeight: 1.4, color: "var(--fg3)" }}>Sample data · not connected</p>
+        {setupHref ? (
+          <a href={setupHref} className="ws-chrome-btn" style={{ height: 32, boxSizing: "border-box", display: "inline-flex", alignItems: "center", borderRadius: 8, border: "1px solid var(--border-strong, var(--line))", background: "var(--panel)", color: "var(--fg)", padding: "0 12px", fontSize: 13, fontWeight: 500, textDecoration: "none" }}>
+            Setup
+          </a>
+        ) : null}
         <button
           type="button"
           className="ws-chrome-btn"
