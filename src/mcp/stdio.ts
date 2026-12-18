@@ -152,6 +152,19 @@ server.registerTool(
 );
 
 server.registerTool(
+  "attach_checkout",
+  {
+    description:
+      "Point a project at a local git checkout. Worktrees are created from that checkout's default branch. A running agent cannot call this.",
+    inputSchema: {
+      localPath: z.string(),
+      projectId: z.string().optional(),
+    },
+  },
+  async (args) => run("attach_checkout", args),
+);
+
+server.registerTool(
   "register_agent",
   {
     description:

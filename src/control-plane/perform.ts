@@ -188,6 +188,9 @@ export async function perform(
   }
 
   if (op === "attach_checkout") {
+    if (ctx.agentId) {
+      throw new ControlPlaneError("forbidden", "An agent does not attach the checkout.");
+    }
     const projectId = fieldProject(body, ctx);
     const localPath = path.resolve(asString(body.localPath, "localPath"));
     await ports.assertGitRepo(localPath);

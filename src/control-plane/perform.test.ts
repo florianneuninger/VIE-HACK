@@ -111,7 +111,7 @@ test("delegate gives the child only its task, on its own branch", async () => {
   const dataPath = path.join(dir, "state.json");
   const fake = ports(dir);
   try {
-    await perform(ctx(dataPath), { op: "attach_checkout", localPath: dir }, fake);
+    await perform({ ...ctx(dataPath), agentId: null }, { op: "attach_checkout", localPath: dir }, fake);
     const first = await perform(
       ctx(dataPath),
       { op: "delegate_task", task: "Fix the overlap helper.", clientRequestId: "req-1" },
@@ -165,7 +165,7 @@ test("a launch that does not start is not left working", async () => {
   const dataPath = path.join(dir, "state.json");
   const fake = ports(dir, false);
   try {
-    await perform(ctx(dataPath), { op: "attach_checkout", localPath: dir }, fake);
+    await perform({ ...ctx(dataPath), agentId: null }, { op: "attach_checkout", localPath: dir }, fake);
     const result = await perform(ctx(dataPath), { op: "delegate_task", task: "Try anyway." }, fake);
     assert.equal((result as { status: string }).status, "failed");
     assert.equal(fake.launched, 1);
@@ -303,7 +303,7 @@ test("markdown writes land in the agent worktree after a claim", async () => {
   const dataPath = path.join(dir, "state.json");
   const fake = ports(dir);
   try {
-    await perform(ctx(dataPath), { op: "attach_checkout", localPath: dir }, fake);
+    await perform({ ...ctx(dataPath), agentId: null }, { op: "attach_checkout", localPath: dir }, fake);
     const registered = await perform(
       { ...ctx(dataPath), agentId: null },
       { op: "register_agent", employeeId: "emp_alex", kind: "codex" },

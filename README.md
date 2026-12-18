@@ -41,7 +41,12 @@ npm run dev
 npm run build
 npm run typecheck
 npm run lint
+npm run e2e
 ```
+
+`npm run e2e` builds the app, starts it on `127.0.0.1` with its own checkout and control-plane file, and runs the real flows: open a project, claim and hand a task, settle a shared file, and start a child agent in its own worktree. The browser opens `/` and `/workspace`. The live-task check waits until those screens read `/api/control-plane`.
+
+`npm run e2e` baut die App, startet sie auf `127.0.0.1` mit eigenem Checkout und eigener Stand-Datei, und läuft die echten Abläufe: Projekt öffnen, Task übernehmen und weitergeben, eine geteilte Datei klären, und ein Kind in seinem eigenen Worktree starten. Der Browser öffnet `/` und `/workspace`. Die Prüfung auf den echten Task wartet, bis diese Seiten `/api/control-plane` lesen.
 
 Sample stack: Next.js (App Router), TypeScript, Tailwind CSS v4, Instrument Sans. Tokens and logos: `brand/`, `public/brand/`.
 
