@@ -42,3 +42,4 @@ next-env.d.ts
 
 # bundled MCP server; control-plane state lives in ~/.vie
 /dist/
+.pglite/

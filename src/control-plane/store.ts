@@ -117,11 +117,31 @@ async function writeState(file: string, state: PlaneState): Promise<void> {
   await rename(temporary, file);
 }
 
+function planeInDatabase(): boolean {
+  return (process.env.DATABASE_URL?.trim() ?? "") !== "" || (process.env.CURSOR_APP_ID?.trim() ?? "") !== "";
+}
+
+function asPlane(raw: unknown, now: string): PlaneState {
+  if (raw !== null && typeof raw === "object") return raw as PlaneState;
+  return seedState(now);
+}
+
+async function inDatabase<T>(now: string, read: (state: PlaneState) => { next: PlaneState; result: T }): Promise<T> {
+  const { withPlaneDocument } = await import("../lib/db");
+  return withPlaneDocument((raw) => read(asPlane(raw, now)));
+}
+
 export async function updateState<T>(
   file: string,
   now: string,
   change: (state: PlaneState) => Mutation<T>,
 ): Promise<T> {
+  if (planeInDatabase()) {
+    return inDatabase(now, (current) => {
+      const mutation = change(current);
+      return { next: mutation.state, result: mutation.result };
+    });
+  }
   return withLock(file, async () => {
     const current = await readState(file, now);
     const mutation = change(current);
@@ -131,5 +151,8 @@ export async function updateState<T>(
 }
 
 export async function readControlPlane(file: string, now: string): Promise<PlaneState> {
+  if (planeInDatabase()) {
+    return inDatabase(now, (current) => ({ next: current, result: current }));
+  }
   return withLock(file, () => readState(file, now));
 }
