@@ -5,6 +5,7 @@ import { ControlPlaneError } from "@/src/control-plane/errors";
 import { assertHttpOp, assertHttpRequest, assertLocalRequest, readOrCreateToken } from "@/src/control-plane/http";
 import { tokenPath } from "@/src/control-plane/paths";
 import { contextFromEnv, perform } from "@/src/control-plane/perform";
+import { viewerFromProfile } from "@/src/control-plane/setup";
 import { readControlPlane } from "@/src/control-plane/store";
 
 function failed(error: unknown): Response {
@@ -56,7 +57,13 @@ export async function GET(request: NextRequest): Promise<Response> {
     const ctx = contextFromEnv();
     const projectId = request.nextUrl.searchParams.get("projectId") ?? undefined;
     const result = await perform(ctx, { op: "snapshot", projectId });
-    if (!hosted || identity.kind !== "person" || result === null || typeof result !== "object") return json(result);
+    if (!hosted) {
+      if (result === null || typeof result !== "object") return json(result);
+      const local = await readControlPlane(ctx.dataPath, ctx.now);
+      const viewer = await viewerFromProfile(ctx.dataPath, local.employees);
+      return json(viewer ? { ...result, viewerEmployeeId: viewer } : result);
+    }
+    if (identity.kind !== "person" || result === null || typeof result !== "object") return json(result);
     const state = await readControlPlane(ctx.dataPath, ctx.now);
     return json({ ...result, viewerEmployeeId: employeeForViewer(state.employees, identity) });
   } catch (error) {
@@ -90,7 +97,7 @@ export async function POST(request: NextRequest): Promise<Response> {
     }
     const body: unknown = await request.json();
     const op = body !== null && typeof body === "object" && "op" in body ? String((body as { op: unknown }).op) : "";
-    assertHttpOp(op);
+    assertHttpOp(op, { hosted });
     const ctx = contextFromEnv();
     const agentId =
       body !== null && typeof body === "object" && "agentId" in body && typeof (body as { agentId: unknown }).agentId === "string"

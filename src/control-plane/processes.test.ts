@@ -14,7 +14,9 @@ test("a different start mark is not the process we started", () => {
   const mark = processStartMark(process.pid);
   assert.equal(stopAgentProcess(process.pid, "not-this-process"), true);
   assert.equal(processStartMark(process.pid), mark);
-  assert.equal(sameProcessStart(mark, Number(mark)), mark !== null);
+  // Linux marks are tick counts, macOS marks are `ps -o lstart=` dates, so compare as given.
+  assert.equal(sameProcessStart(mark, mark), mark !== null);
+  if (mark !== null && Number.isFinite(Number(mark))) assert.equal(sameProcessStart(mark, Number(mark)), true);
 });
 
 test("a gone pid counts as stopped", () => {

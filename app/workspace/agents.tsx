@@ -14,9 +14,11 @@ export function AgentsColumn(props: {
   harness: import("@/src/workspace/types").Harness;
   onHarness: (harness: import("@/src/workspace/types").Harness) => void;
   onStart: () => void;
+  unavailable?: Partial<Record<Harness, string>>;
+  options?: Harness[];
   onSelectAgent: (agentId: string) => void;
 }) {
-  const { project, chatAgentId, harness, onHarness, onStart, onSelectAgent } = props;
+  const { project, chatAgentId, harness, onHarness, onStart, unavailable, options, onSelectAgent } = props;
   const [anotherOpen, setAnotherOpen] = useState(false);
   const shared = sharedPaths(project);
   const rows = allAgents(project);
@@ -38,7 +40,7 @@ export function AgentsColumn(props: {
           {you.agents.length === 0 ? (
             <div style={starterPanel}>
               <PersonHeader person={you} />
-              <StarterForm projectId={project.id} harness={harness} onHarness={onHarness} onStart={onStart} />
+              <StarterForm projectId={project.id} harness={harness} onHarness={onHarness} onStart={onStart} unavailable={unavailable} options={options} />
             </div>
           ) : (
             <>
@@ -54,7 +56,7 @@ export function AgentsColumn(props: {
               ))}
               {showStarter ? (
                 <div style={starterPanel}>
-                  <StarterForm projectId={project.id} harness={harness} onHarness={onHarness} onStart={onStart} />
+                  <StarterForm projectId={project.id} harness={harness} onHarness={onHarness} onStart={onStart} unavailable={unavailable} options={options} />
                 </div>
               ) : (
                 <button type="button" onClick={() => setAnotherOpen(true)} style={anotherButton}>
@@ -127,13 +129,16 @@ function StarterForm(props: {
   harness: Harness;
   onHarness: (harness: Harness) => void;
   onStart: () => void;
+  unavailable?: Partial<Record<Harness, string>>;
+  options?: Harness[];
 }) {
-  const { projectId, harness, onHarness, onStart } = props;
+  const { projectId, harness, onHarness, onStart, unavailable, options } = props;
   return (
     <fieldset style={{ border: 0, margin: 0, padding: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: 6 }}>
       <legend style={{ padding: 0, marginBottom: 8, fontSize: 12, fontWeight: 500, color: "var(--fg2)" }}>Start an agent with</legend>
-      {harnesses.map((option) => {
+      {(options && options.length > 0 ? options : harnesses).map((option) => {
         const selected = option === harness;
+        const missing = unavailable?.[option];
         return (
           <label
             key={option}
@@ -158,15 +163,17 @@ function StarterForm(props: {
               name={`harness-${projectId}`}
               value={option}
               checked={selected}
+              disabled={Boolean(missing)}
               onChange={() => onHarness(option)}
               style={{ margin: 0, accentColor: "var(--accent)" }}
             />
             <Mark harness={option} size={18} />
             {option}
+            {missing ? <span style={{ marginLeft: "auto", fontSize: 11.5, fontWeight: 400, color: "var(--fg3)" }}>{missing}</span> : null}
           </label>
         );
       })}
-      <button type="button" onClick={onStart} style={{ ...primaryButton, height: 32, padding: "0 12px", fontSize: 12.5, alignSelf: "flex-start" }}>
+      <button type="button" onClick={onStart} disabled={Boolean(unavailable?.[harness])} style={{ ...primaryButton, height: 32, padding: "0 12px", fontSize: 12.5, alignSelf: "flex-start", opacity: unavailable?.[harness] ? 0.45 : 1 }}>
         Start agent
       </button>
       <p style={{ margin: 0, fontSize: 11.5, lineHeight: 1.45, color: "var(--fg3)" }}>

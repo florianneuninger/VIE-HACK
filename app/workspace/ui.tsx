@@ -7,6 +7,7 @@ import { ProjectsScreen } from "./projects";
 import { AgentsColumn } from "./agents";
 import { PlanColumn } from "./plan";
 import { MainColumn } from "./main";
+import { LaunchNotice, useStartAgent } from "./setup/start-agent";
 import {
   describeHandoff,
   describeReleaseTask,
@@ -61,6 +62,14 @@ export default function Ui() {
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
 
   const project = projects.find((item) => item.id === openId) ?? null;
+  const starter = useStartAgent({
+    onStarted: async (agentId) => {
+      await loadProjects();
+      setChatAgentId(agentId);
+    },
+    onMessage: setStatusMessage,
+    redirectOnFirstRun: true,
+  });
 
   async function loadProjects() {
     const listResponse = await fetch("/api/control-plane");
@@ -262,7 +271,7 @@ export default function Ui() {
   }
 
   function startAgent() {
-    setStatusMessage("Starting an agent stays on MCP, after a checkout is attached. This window does not launch one.");
+    if (project) void starter.start(project.id, harness);
   }
 
   function send() {
@@ -330,7 +339,7 @@ export default function Ui() {
 
   return (
     <div className={`ws-root ws-sans ${theme === "dark" ? "t-dark" : "t-light"}`}>
-      <Chrome theme={theme} onToggleTheme={toggleTheme} repo={project?.name} onProjects={project ? () => setOpenId(null) : undefined} />
+      <Chrome theme={theme} onToggleTheme={toggleTheme} setupHref="/workspace/setup" repo={project?.name} onProjects={project ? () => setOpenId(null) : undefined} />
       {feedback ? (
         <div
           role="status"
@@ -349,6 +358,7 @@ export default function Ui() {
           }}
         >
           <span style={{ flex: "1 1 240px" }}>{feedback}</span>
+          <LaunchNotice notice={starter.notice} message={feedback} />
           <button type="button" onClick={() => setStatusMessage("")} style={{ height: 32, borderRadius: 999, border: "1px solid var(--border-strong)", background: "var(--panel)", color: "var(--fg)", padding: "0 14px", fontWeight: 500 }}>
             Dismiss
           </button>
@@ -367,6 +377,8 @@ export default function Ui() {
               harness={harness}
               onHarness={setHarness}
               onStart={startAgent}
+              unavailable={starter.unavailable}
+              options={starter.options}
               onSelectAgent={(id) => {
                 setChatAgentId(id);
                 setTab("chat");

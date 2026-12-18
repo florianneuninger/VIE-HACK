@@ -5,9 +5,8 @@ import { ControlPlaneError } from "./errors";
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
-/** These start a process or attach a checkout. They are MCP-only. */
+/** These start a process for an agent. They are MCP-only. */
 export const HTTP_BLOCKED_OPS = new Set([
-  "attach_checkout",
   "register_agent",
   "delegate_task",
   "task_cancel",
@@ -114,6 +113,23 @@ export function httpBlockedMessage(op: string): string {
   return `${op} is only available to an agent over MCP.`;
 }
 
-export function assertHttpOp(op: string): void {
+/** Setup ops and attaching a checkout work from this machine only, never on a hosted copy. */
+export const LOCAL_ONLY_OPS = new Set([
+  "attach_checkout",
+  "setup_status",
+  "check_harnesses",
+  "save_profile",
+  "add_harness",
+  "remove_harness",
+  "add_project",
+  "remove_project",
+  "start_agent",
+  "stop_agent",
+]);
+
+export function assertHttpOp(op: string, options: { hosted?: boolean } = {}): void {
   if (HTTP_BLOCKED_OPS.has(op)) throw new ControlPlaneError("forbidden", httpBlockedMessage(op));
+  if (options.hosted && LOCAL_ONLY_OPS.has(op)) {
+    throw new ControlPlaneError("forbidden", `${op} is only available in the desktop app.`);
+  }
 }

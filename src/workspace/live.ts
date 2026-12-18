@@ -8,7 +8,9 @@ export interface LiveEmployee {
 
 export interface LiveAgent {
   id: string;
-  kind: "claude-code" | "codex" | "grok-build";
+  kind: "claude-code" | "codex" | "grok-build" | "custom";
+  /** Display name from setup, e.g. "Aider" for a custom harness. */
+  harnessLabel?: string;
   employeeId: string;
   status: "active" | "idle" | "done";
   branch: string | null;
@@ -69,14 +71,28 @@ export interface LiveBoard {
   delegations: LiveDelegation[];
 }
 
-const HARNESS: Record<LiveAgent["kind"], Harness> = {
+const HARNESS: Record<Exclude<LiveAgent["kind"], "custom">, Harness> = {
   "claude-code": "Claude Code",
   codex: "Codex",
   "grok-build": "Grok Build",
 };
 
-/** The person at this machine. Alex when he has an agent, otherwise the first person who does. */
-export function viewerId(employees: LiveEmployee[], agents: { employeeId: string }[]): string | null {
+/** Built-ins use their fixed name. A custom harness shows the label it was given in setup. */
+export function harnessName(agent: Pick<LiveAgent, "kind" | "harnessLabel">): Harness {
+  if (agent.kind === "custom") return agent.harnessLabel?.trim() || "Custom";
+  return HARNESS[agent.kind] ?? agent.harnessLabel ?? "Custom";
+}
+
+/**
+ * The person at this machine. The saved profile when there is one,
+ * otherwise Alex when he has an agent, otherwise the first person who does.
+ */
+export function viewerId(
+  employees: LiveEmployee[],
+  agents: { employeeId: string }[],
+  profileEmployeeId?: string | null,
+): string | null {
+  if (profileEmployeeId) return profileEmployeeId;
   const present = new Set(agents.map((agent) => agent.employeeId));
   const alex = employees.find((employee) => employee.handle === "Alex-saldo" && present.has(employee.id));
   if (alex) return alex.id;
@@ -136,8 +152,8 @@ function toAgent(board: LiveBoard, agent: LiveAgent, tasks: Task[]): Agent {
   const owned = tasks.find((task) => task.ownerAgentId === agent.id && task.status === "in_progress");
   return {
     id: agent.id,
-    harness: HARNESS[agent.kind],
-    label: HARNESS[agent.kind],
+    harness: harnessName(agent),
+    label: harnessName(agent),
     status: agent.status === "active" ? "active" : "idle",
     idleLabel: agent.status === "done" ? "Done" : undefined,
     branch: agent.branch ?? "no branch",

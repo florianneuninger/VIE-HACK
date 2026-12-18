@@ -18,7 +18,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Built MCP bundle.
     "dist/**",
+    // Packed desktop app.
     "dist-desktop/**",
   ]),
 ]);
