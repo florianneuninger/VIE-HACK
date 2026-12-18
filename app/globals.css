@@ -6,7 +6,7 @@
   Shadows are off: depth comes from surfaces and 1px lines.
 */
 @theme {
-  --color-canvas: #f4f4f5;
+  --color-canvas: #f7f8fa;
   --color-surface: #fff;
   --color-surface-muted: #eaeaec;
   --color-ink: #1a1c21;

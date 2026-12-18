@@ -97,8 +97,8 @@ export function StatusPill({ tone, children }: { tone: "active" | "idle" | "done
         boxSizing: "border-box",
         padding: "0 8px",
         borderRadius: 999,
-        fontSize: 12,
-        fontWeight: 500,
+        fontSize: 13,
+        fontWeight: tone === "overlap" ? 700 : 600,
         whiteSpace: "nowrap",
       }}
     >
@@ -115,7 +115,7 @@ export function Badge({ kind }: { kind: ClaimKind | "shared" }) {
     shared: { background: "var(--status-overlap-bg)", color: "var(--status-overlap-fg)", border: "1px solid var(--border-strong)" },
   };
   return (
-    <span style={{ ...map[kind], borderRadius: 999, padding: "1px 8px", fontSize: 12, fontWeight: 500, whiteSpace: "nowrap" }}>
+    <span style={{ ...map[kind], borderRadius: 8, padding: "2px 8px", fontSize: 12, fontWeight: 700, whiteSpace: "nowrap" }}>
       {claimModeLabel(kind)}
     </span>
   );
@@ -123,22 +123,22 @@ export function Badge({ kind }: { kind: ClaimKind | "shared" }) {
 
 export const quietButton: CSSProperties = {
   height: 32,
-  borderRadius: 999,
+  borderRadius: 8,
   border: "1px solid var(--border-strong)",
   background: "var(--panel)",
   color: "var(--fg)",
-  padding: "0 14px",
+  padding: "0 12px",
   fontSize: 14,
-  fontWeight: 500,
+  fontWeight: 600,
 };
 
 export const primaryButton: CSSProperties = {
   height: 32,
-  borderRadius: 999,
+  borderRadius: 8,
   border: "1px solid var(--btn)",
   background: "var(--btn)",
   color: "var(--on-btn)",
-  padding: "0 14px",
+  padding: "0 12px",
   fontSize: 14,
-  fontWeight: 500,
+  fontWeight: 600,
 };
