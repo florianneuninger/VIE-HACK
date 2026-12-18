@@ -1,17 +1,41 @@
 # VIE HACK
 
-Coding-Agent Control Plane für [Imploa AI](https://imploa.ai/). Hackathon am 18.12.2026.
+Desktop workspace for a team that codes with Claude Code, Codex, and Grok Build. [Imploa AI](https://imploa.ai/). Hackathon 18.12.2026.
 
-Die Startseite zeigt das Imploa Look & Feel und Beispieldaten: wer mit Claude Code, Codex oder Grok Build an welchem Projekt, Branch und welchen Dateien arbeitet. Prompts sind nicht Teil der Oberfläche.
+Product name: **TBD**. VIE HACK is the repository and the hackathon, not the product name.
 
-## Quickstart
+## English
+
+You start from a list of every project: who is working on it, and how many agents are active there. You open one repository and work in three columns. The middle is your work: the current step, the files you have claimed, and any file two agents share. A shared file can be taken, left to the other agent, or locked for you. The left is you and the other agents on this project: their branches, claims, warnings, and locks. The right is the plan: the current step, the next steps, and the tasks you can take, release, or hand to someone else. Markdown files of the project open in the middle and can be edited. Conversations with an agent are not part of this window.
+
+Claude Code, Codex, and Grok Build stay the agents. Prompts are not stored and not shown.
+
+**Desktop** is the tool. The checkout, git, worktrees, and the agent processes are local.
+
+**Web** is the same state when you are away from the checkout. It is for reading.
+
+The app in this repository is a static sample of that web view. The desktop workspace is not built yet. The product spec is [SPEC.md](./SPEC.md), in German. Visual rules: [BRAND_GUIDE.md](./BRAND_GUIDE.md).
+
+## Deutsch
+
+Man startet mit einer Liste aller Projekte: wer gerade daran arbeitet, und wie viele Agents aktiv sind. Man öffnet ein Repository und arbeitet in drei Spalten. In der Mitte ist die eigene Arbeit: der aktuelle Schritt, die eigenen Dateien, und jede Datei, die zwei Agents teilen. Eine geteilte Datei kann man selbst nehmen, dem anderen lassen, oder für sich sperren. Links ist man selbst und die anderen Agents am selben Projekt: Branch, Claims, Warnungen und Locks. Rechts ist der Plan: der aktuelle Schritt, die nächsten Schritte, und die Tasks, die man annehmen, freigeben oder weitergeben kann. Markdown-Dateien des Projekts öffnen sich in der Mitte und sind editierbar. Gespräche mit einem Agent sind nicht Teil dieses Fensters.
+
+Claude Code, Codex und Grok Build bleiben die Agents. Prompts werden nicht gespeichert und nicht angezeigt.
+
+**Desktop** ist das Werkzeug. Checkout, Git, Worktrees und die Agent-Prozesse liegen lokal.
+
+**Web** zeigt denselben Stand, wenn man nicht im Checkout ist. Die Ansicht ist zum Lesen.
+
+Die App in diesem Repository ist ein statisches Beispiel dieser Web-Ansicht. Der Desktop-Workspace ist noch nicht gebaut. Der Produktname ist **TBD**. VIE HACK ist das Repository und der Hackathon. Die Produktspezifikation steht auf Deutsch in [SPEC.md](./SPEC.md). Erscheinungsbild: [BRAND_GUIDE.md](./BRAND_GUIDE.md).
+
+## Sample / Beispiel
 
 ```bash
 npm install
 npm run dev
 ```
 
-App: [http://localhost:3000](http://localhost:3000)
+[http://localhost:3000](http://localhost:3000)
 
 ```bash
 npm run build
@@ -19,16 +43,7 @@ npm run typecheck
 npm run lint
 ```
 
-## Docs
-
-- [SPEC.md](./SPEC.md) — Produktvision, MVP, Datenmodell, offene Punkte
-- [BRAND_GUIDE.md](./BRAND_GUIDE.md) — Corporate Design von Imploa AI
-
-Tokens und Logos: `brand/`, `public/brand/`.
-
-## Stack
-
-Next.js (App Router), TypeScript, Tailwind CSS v4, Instrument Sans.
+Sample stack: Next.js (App Router), TypeScript, Tailwind CSS v4, Instrument Sans. Tokens and logos: `brand/`, `public/brand/`.
 
 ## Team
 

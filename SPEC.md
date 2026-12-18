@@ -1,60 +1,37 @@
-# VIE HACK — Control Plane für Imploa AI
+# VIE HACK
 
 Hackathon am 18.12.2026. Team: Florian Neuninger (`florianneuninger`) und Alex (`Alex-saldo`).
 Case: [Imploa AI](https://imploa.ai/), Implementierungspartner für AI im DACH-Raum.
 
-## Produktvision
+Produktname: **TBD**. VIE HACK ist das Repository und der Hackathon, nicht der Name des Werkzeugs.
 
-Ein **Coding-Agent Control Plane**, angelehnt an T3 Code, im Corporate Design von Imploa AI.
-Es zeigt, welche Kolleginnen, Kollegen und Coding Agents gerade an welchen Projekten arbeiten.
+## Das Werkzeug
 
-Kein eigener Agent-Harness. Wir binden bestehende Agents an:
+Das Werkzeug ist ein Desktop-Workspace für ein Team, das mit bestehenden Coding Agents arbeitet: Claude Code, Codex und Grok Build. Man öffnet ein Repository und arbeitet darin. Ein eigener Agent-Harness entsteht nicht. Prompts werden nicht gespeichert und nicht angezeigt.
 
-- **Claude Code**
-- **Codex**
-- **Grok Build** (für diesen Grok-/Cursor-Hackathon)
+## Die Fläche
 
-### Konflikt auf Datei- und Branch-Ebene
+Zuerst eine Liste aller Projekte. Pro Projekt steht, wer gerade daran arbeitet und wie viele Agents aktiv sind. Ein Projekt öffnen zeigt drei Spalten. Die Mitte ist die Arbeit. Links und rechts sind das Team und der Plan dieses Projekts.
 
-Ein Agent meldet vor dem Edit Projekt, Branch und Dateien an.
-Der Default ist eine **Überlappungs-Warnung**, kein harter Block.
-Optional gibt es **strikte Locks**. Jeder Claim **läuft ab**.
+**Mitte:** die eigene Arbeit. Aktueller Schritt und die Dateien des eigenen Claims. Geteilte Dateien stehen hier mit einer Auflösung: selbst nehmen, abgeben, oder für sich sperren. Markdown-Dateien des Projekts öffnen sich hier und sind editierbar. Gespräche mit dem Agent und zwischen Agents sind in diesem Fenster nicht zu sehen.
 
-### Git-Isolation
+**Links:** der eigene Agent und die anderen Agents, die am selben Projekt arbeiten. Dort stehen Branch, Claim, Warnung und Strict Lock. Eine Überlappung ist eine Warnung und blockiert nicht. Ein Strict Lock blockiert. Die Warnung lässt sich in der Mitte auflösen.
 
-Pro Agent ein eigener Branch oder ein eigener Worktree.
-Überlappende Pull Requests werden markiert, nicht automatisch blockiert.
+**Rechts:** der Plan des Projekts. Aktueller Schritt, nächste Schritte, und wer welche Task hat. Tasks kann man annehmen, abgeben und an ein anderes Teammitglied geben.
 
-### Team-Koordination
+**Web** zeigt denselben Stand, wenn man nicht im Checkout ist. Die Ansicht ist zum Lesen und kein zweiter Editor. `app/page.tsx` ist ein statisches Beispiel dieser Ansicht. Der Desktop-Workspace ist noch nicht gebaut.
 
-Gemeinsames Task-Board: Agents nehmen unclaimed Tasks.
-Dazu ein Activity-Feed und Handoff-Notizen.
+## Verhalten
 
-### Privacy by design
+Vor dem Edit meldet der Agent Projekt, Branch und Dateien.
 
-Sichtbar sind nur Aufgabe, Status und betroffene Dateien.
-Private Prompts werden nicht gespeichert und nicht angezeigt.
-
-## MVP
-
-Der Starter unter `app/page.tsx` zeigt das Modell mit Beispieldaten. Die Anbindung der Agents ist offen.
-
-Im MVP:
-
-- Übersicht: Person, Agent-Typ, Projekt, Branch, Worktree, Status
-- Claims mit Modus Warnung oder Strict Lock, plus Ablauf
-- Overlap-Hinweis, wenn zwei aktive Claims dieselbe Datei nennen
-- Task-Board: offen, in Arbeit, fertig
-- Activity-Feed ohne Prompt-Inhalt
-- Handoff-Notiz
-- Flag für überlappende Pull Requests
-- Imploa CI, siehe [BRAND_GUIDE.md](./BRAND_GUIDE.md)
-
-Nicht im MVP:
-
-- Eigener Agent-Runtime oder Prompt-Speicher
-- Harter Block als Default
-- Auth jenseits einer einfachen Team-Sicht
+- Neue Claims starten als `warning`. Die Überlappung steht in der Mitte und blockiert nicht. Auflösen heißt: die Datei selbst nehmen, sie abgeben, oder sie als `strict` für sich sperren. Danach hat sie nur noch ein Agent.
+- `strict` ist ein optionaler Lock auf die genannten Dateien, steht links, und läuft ab.
+- Abgelaufene Claims zählen nicht mehr als Überlappung.
+- Pro Agent ein eigener Branch oder Worktree. Es wird nicht auf `main` editiert.
+- Überlappende Pull Requests werden markiert, nicht automatisch blockiert.
+- Der Plan rechts ist die gemeinsame Task-Liste. Annehmen und Abgeben ändert, wer die Task hat.
+- Gespräche mit dem eigenen Agent und zwischen Agents sind nicht Teil dieses Fensters. Prompts werden nicht angezeigt.
 
 ## Datenmodell
 
@@ -145,41 +122,38 @@ interface PullRequestOverlap {
 }
 ```
 
-Regeln:
-
-- Neue Claims starten als `warning`. Eine Überlappung wird angezeigt und blockiert nicht.
-- `strict` ist ein optionaler Lock auf die genannten Dateien.
-- `expiresAt` beendet den Claim. Abgelaufene Claims zählen nicht mehr als Überlappung.
-- `branch` und `worktree` sind die Git-Isolation. Ein Agent editiert nicht auf `main`.
-- `ActivityEvent.summary` und `HandoffNote.summary` beschreiben Aufgabe, Status und Dateien. Kein Prompt.
-
 ## Design
 
-Verbindlich ist [BRAND_GUIDE.md](./BRAND_GUIDE.md). Tokens: `brand/tailwind-v4-theme.css`, eingebunden in `app/globals.css`.
+Verbindlich für Desktop und Web ist [BRAND_GUIDE.md](./BRAND_GUIDE.md). Tokens: `brand/tailwind-v4-theme.css`, eingebunden in `app/globals.css`.
 
 - Nur Light Mode. Canvas `#f4f4f5`, Surface `#ffffff`, Muted `#eaeaec`.
 - Ink und Akzent `#1a1c21`. Sekundärtext `#565b60`. Text auf Akzent `#ffffff`.
 - Borders 1px: `#1a1c211a` und `#1a1c2138`. Keine Box-Shadows.
-- Schrift Instrument Sans, Gewichte 400, 500 und 700, geladen über `next/font` in `app/layout.tsx`.
-- Headlines Gewicht 500 mit negativem Tracking. Hero-Gewicht 700 bleibt der Marketing-Seite vorbehalten.
-- Buttons Pill `999px`. Karten 12px, große Panels 16px. Container maximal 1232px.
+- Schrift Instrument Sans, Gewichte 400 und 500, geladen über `next/font` in `app/layout.tsx`.
+- Die Workspace-Oberfläche ist dicht und ruhig. Überschriften Gewicht 500 mit negativem Tracking. Gewicht 700 ist für diese Oberflächen nicht vorgesehen.
+- Buttons Pill `999px`. Karten 12px, große Panels 16px.
+- Die Beispielseite bleibt innerhalb von 1232px. Der Desktop-Workspace füllt das Fenster.
 - Kachelfarben nur aus der Palette: Petrol `#1e4a55`, Olive `#3f3d33`, Graphite `#2b2d31`, Sky `#bccbdb`, Sand `#d6d1c4`, Sage `#c3cdc6`, Mist `#dfe4e3`.
 - Status: aktiv = Petrol auf Sky, wartet = Ink auf Sand, fertig = Graphite auf Sage. Neutrale Badges `#eaeaec`.
 
-## Hackathon-Checkliste
+## Stand
 
-- [x] Next.js App Router, TypeScript, Tailwind CSS v4
-- [x] Imploa Tokens, Logo, Instrument Sans
-- [x] Datenmodell und Beispieldaten
-- [ ] Claim-Ankündigung vor dem Edit — Claude Code
-- [ ] Claim-Ankündigung vor dem Edit — Codex
-- [ ] Claim-Ankündigung vor dem Edit — Grok Build
-- [ ] Overlap-Warnung als Default, an echte Edits gekoppelt
-- [ ] Optionaler Strict Lock
-- [ ] Ablaufende Claims
+**Beispiel, im Repo**
+
+- [x] Datenmodell, Overlap-Helfer, Beispieldaten ohne Prompt-Text
+- [x] Statische Web-Ansicht des Team-Stands, Imploa Tokens und Logo
+- [x] Next.js, TypeScript, Tailwind CSS v4
+
+**Werkzeug, offen**
+
+- [ ] Alle Projekte: wer arbeitet daran, wie viele Agents sind aktiv
+- [ ] Desktop: eigene Arbeit in der Mitte, Agents links, Plan und Tasks rechts
+- [ ] Web-Ansicht an den echten Team-Stand hängen
+- [ ] Claim vor dem Edit: Claude Code, Codex, Grok Build
+- [ ] Overlap-Warnung in der Mitte auflösen: nehmen, abgeben oder sperren. Strict Lock bleibt beim Agent
+- [ ] Claims laufen ab
 - [ ] Branch oder Worktree pro Agent
 - [ ] Flag für überlappende Pull Requests
-- [ ] Task-Board: Agent nimmt eine freie Task
-- [ ] Live Activity-Feed
-- [ ] Handoff-Notizen
-- [ ] Privacy: keine Prompts in Feed, Claims oder Notizen
+- [ ] Plan rechts: aktuellen und nächsten Schritt sehen, Tasks annehmen und abgeben
+- [ ] Markdown des Projekts in der Mitte lesen und bearbeiten
+- [ ] Agent-Gespräche außerhalb dieses Fensters, ohne Prompt-Text
