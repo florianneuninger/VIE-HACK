@@ -81,9 +81,7 @@ export default function Ui() {
       if (!response.ok) throw new Error(`Could not open ${item.name}.`);
       const board = (await response.json()) as LiveBoard & { viewerEmployeeId?: string | null };
       const you =
-        typeof board.viewerEmployeeId === "string"
-          ? board.viewerEmployeeId
-          : viewerId(item.people, board.agents);
+        "viewerEmployeeId" in board ? (board.viewerEmployeeId ?? null) : viewerId(item.people, board.agents);
       next.push(boardToProject(board, item.people, you));
     }
     setProjects(next);
