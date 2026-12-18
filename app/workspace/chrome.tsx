@@ -15,7 +15,7 @@ export function Chrome(props: {
 
   return (
     <header className="ws-top ws-sans">
-      <style>{`.vie-desktop .ws-top{-webkit-app-region:drag;user-select:none}.vie-desktop .ws-top a,.vie-desktop .ws-top button,.vie-desktop .ws-top input{-webkit-app-region:no-drag}.vie-darwin .ws-side-brand{padding-top:40px;-webkit-app-region:drag}.vie-darwin .ws-sidebar[data-open="false"] ~ .ws-stage .ws-top,.vie-darwin .ws-top:first-child{padding-left:84px}`}</style>
+      <style>{`.vie-desktop .ws-top{-webkit-app-region:drag;user-select:none}.vie-desktop .ws-top a,.vie-desktop .ws-top button,.vie-desktop .ws-top input{-webkit-app-region:no-drag}.vie-darwin .ws-side-brand{padding-top:40px;-webkit-app-region:drag}.vie-darwin .ws-sidebar[data-open="false"] ~ .ws-stage .ws-top{padding-left:84px}`}</style>
       {onToggleNav ? (
       <button
         type="button"

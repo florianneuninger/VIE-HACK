@@ -292,3 +292,10 @@ test("the saved profile is the viewer", () => {
   assert.equal(viewerId(employees, [{ employeeId: "emp_a" }], "emp_b"), "emp_b");
   assert.equal(viewerId(employees, [{ employeeId: "emp_a" }]), "emp_a");
 });
+
+test("the same GitHub repo matches with or without .git, over ssh, and in any case", async () => {
+  const { sameRepoUrl } = await import("./setup");
+  assert.ok(sameRepoUrl("https://github.com/florianneuninger/VIE-HACK", "https://github.com/florianneuninger/VIE-HACK.git"));
+  assert.ok(sameRepoUrl("git@github.com:florianneuninger/VIE-HACK.git", "https://github.com/florianneuninger/vie-hack/"));
+  assert.ok(!sameRepoUrl("https://github.com/a/b", "https://github.com/a/c"));
+});

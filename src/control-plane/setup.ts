@@ -271,7 +271,7 @@ export async function performSetup(
     const project = await updateState(ctx.dataPath, ctx.now, (state) => {
       const existing =
         state.projects.find((item) => item.localPath !== null && path.resolve(item.localPath) === localPath) ??
-        state.projects.find((item) => !item.repoUrl.startsWith("file://") && item.repoUrl === info.repoUrl);
+        state.projects.find((item) => !item.repoUrl.startsWith("file://") && sameRepoUrl(item.repoUrl, info.repoUrl));
       if (existing) {
         const attached = { ...existing, localPath };
         return {
@@ -445,4 +445,18 @@ async function startAgent(
       command,
     },
   };
+}
+
+/** github.com/a/b, https://github.com/a/b.git and git@github.com:a/b.git are the same repository. */
+export function sameRepoUrl(left: string, right: string): boolean {
+  const normal = (url: string) =>
+    url
+      .trim()
+      .toLowerCase()
+      .replace(/^git@([^:]+):/, "https://$1/")
+      .replace(/^ssh:\/\/git@/, "https://")
+      .replace(/^https?:\/\//, "")
+      .replace(/\/+$/, "")
+      .replace(/\.git$/, "");
+  return normal(left) === normal(right);
 }
