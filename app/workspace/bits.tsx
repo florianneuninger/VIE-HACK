@@ -11,7 +11,7 @@ export function harnessMark(harness: Harness): string {
 const avatarFill = ["var(--a1)", "var(--a2)", "var(--a3)", "var(--a4)"];
 const avatarInk = ["var(--a1f)", "var(--a2f)", "var(--a3f)", "var(--a4f)"];
 
-export function Avatar({ initials, avatar, size = 22 }: { initials: string; avatar: 1 | 2 | 3 | 4; size?: number }) {
+export function Avatar({ initials, avatar, size = 22, fontSize }: { initials: string; avatar: 1 | 2 | 3 | 4; size?: number; fontSize?: number }) {
   return (
     <span
       aria-hidden
@@ -24,7 +24,7 @@ export function Avatar({ initials, avatar, size = 22 }: { initials: string; avat
         justifyContent: "center",
         background: avatarFill[avatar - 1],
         color: avatarInk[avatar - 1],
-        fontSize: size < 24 ? 10 : 11,
+        fontSize: fontSize ?? (size < 24 ? 10 : 11),
         fontWeight: 500,
         flex: "0 0 auto",
       }}

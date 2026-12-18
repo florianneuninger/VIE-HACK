@@ -49,6 +49,10 @@
   --a4: #dfe4e3;
   --a4f: #3f3d33;
   --shadow: none;
+  /* Project overview overlap warning: tile olive on canvas. Existing brand hues only. */
+  --overview-overlap-bg: #3f3d33;
+  --overview-overlap-fg: #f4f4f5;
+  --overview-overlap-line: #1a1c21;
   color-scheme: light;
 }
 
@@ -102,6 +106,10 @@
   --a4: #3a403f;
   --a4f: #f4f4f5;
   --shadow: none;
+  /* Project overview overlap warning: tile sand with ink, so it reads on the dark panel. */
+  --overview-overlap-bg: #d6d1c4;
+  --overview-overlap-fg: #1a1c21;
+  --overview-overlap-line: #1a1c21;
   color-scheme: dark;
 }
 

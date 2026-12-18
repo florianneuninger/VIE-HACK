@@ -3,7 +3,7 @@
 import type { CSSProperties } from "react";
 import { sharedPaths } from "@/src/workspace/derive";
 import type { Person, Project } from "@/src/workspace/types";
-import { Avatar, StatusPill } from "./bits";
+import { Avatar } from "./bits";
 
 export function ProjectsScreen(props: { projects: Project[]; onOpen: (id: string) => void }) {
   const { projects, onOpen } = props;
@@ -17,14 +17,38 @@ export function ProjectsScreen(props: { projects: Project[]; onOpen: (id: string
         boxSizing: "border-box",
         padding: "56px 32px 64px",
         color: "var(--fg)",
-        fontSize: 13,
+        fontSize: 14,
         lineHeight: 1.45,
       }}
     >
       <style>{`
-        .ws-projects-row { cursor: pointer; }
-        .ws-projects-row:hover { background: var(--hover); }
-        .ws-projects-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+        .ws-projects-row { cursor: pointer; transition: background-color 150ms cubic-bezier(.2, 0, 0, 1); }
+        .ws-projects-row:hover,
+        .ws-projects-row:focus-visible {
+          background: var(--hover);
+          background: color-mix(in srgb, var(--fg) 14%, var(--panel));
+        }
+        .ws-projects-row:hover > th:first-child,
+        .ws-projects-row:focus-visible > th:first-child {
+          box-shadow: inset 3px 0 0 var(--accent);
+        }
+        .ws-projects-row:focus-visible {
+          outline: 2px solid var(--accent);
+          outline-offset: -2px;
+        }
+        .ws-projects-chevron {
+          color: var(--fg2);
+          transition: transform 150ms cubic-bezier(.2, 0, 0, 1), color 150ms cubic-bezier(.2, 0, 0, 1);
+        }
+        .ws-projects-row:hover .ws-projects-chevron,
+        .ws-projects-row:focus-visible .ws-projects-chevron {
+          color: var(--fg);
+          transform: translateX(3px);
+        }
+        .ws-person-meta { cursor: inherit; }
+        @media (prefers-reduced-motion: reduce) {
+          .ws-projects-row, .ws-projects-chevron { transition: none; }
+        }
       `}</style>
       <div style={{ maxWidth: 1120, margin: "0 auto", display: "flex", flexDirection: "column", gap: 24 }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
@@ -40,7 +64,7 @@ export function ProjectsScreen(props: { projects: Project[]; onOpen: (id: string
           >
             Projects
           </h1>
-          <p style={{ margin: 0, fontSize: 14, color: "var(--fg2)" }}>
+          <p style={{ margin: 0, fontSize: 14, lineHeight: 1.45, color: "var(--fg2)" }}>
             {plural(repositories, "repository")} · {plural(activeAgents, "agent")} active right now
           </p>
         </div>
@@ -57,7 +81,7 @@ export function ProjectsScreen(props: { projects: Project[]; onOpen: (id: string
             style={{
               width: "100%",
               minWidth: 760,
-              fontSize: 13,
+              fontSize: 14,
               borderCollapse: "separate",
               borderSpacing: 0,
             }}
@@ -86,6 +110,7 @@ export function ProjectsScreen(props: { projects: Project[]; onOpen: (id: string
                     key={project.id}
                     className="ws-projects-row"
                     tabIndex={0}
+                    aria-label={`Open ${project.name}`}
                     onClick={() => onOpen(project.id)}
                     onKeyDown={(event) => {
                       if (event.key === "Enter" || event.key === " ") {
@@ -95,48 +120,53 @@ export function ProjectsScreen(props: { projects: Project[]; onOpen: (id: string
                     }}
                   >
                     <th scope="row" style={{ ...bodyCell(last), fontWeight: 400 }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                        <FolderMark />
-                        <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
-                          <span style={{ fontSize: 14, fontWeight: 500, color: "var(--fg)" }}>{project.name}</span>
-                          <span className="ws-mono" style={{ fontSize: 12, color: "var(--fg3)" }}>
-                            {project.path}
-                          </span>
-                          <span style={{ fontSize: 13, color: "var(--fg2)" }}>Now · {project.now}</span>
-                          <span style={{ fontSize: 13, color: "var(--fg3)" }}>Next · {project.next}</span>
-                          {overlaps > 0 ? <StatusPill tone="overlap">{overlaps === 1 ? "1 overlap" : `${overlaps} overlaps`}</StatusPill> : null}
+                      <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 8, minWidth: 0 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
+                          <FolderMark />
+                          <div style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0 }}>
+                            <span style={{ fontSize: 15, fontWeight: 500, color: "var(--fg)" }}>{project.name}</span>
+                            <span className="ws-mono" style={{ fontSize: 13, color: "var(--fg2)" }}>
+                              {project.path}
+                            </span>
+                            <span style={{ fontSize: 14, color: "var(--fg2)" }}>Now · {project.now}</span>
+                            <span style={{ fontSize: 14, color: "var(--fg2)" }}>Next · {project.next}</span>
+                          </div>
                         </div>
+                        {overlaps > 0 ? <OverlapWarning count={overlaps} /> : null}
                       </div>
                     </th>
                     <td style={bodyCell(last)}>
                       <ActiveCount active={active} total={total} />
                     </td>
-                    <td style={{ ...bodyCell(last), padding: people.length === 0 ? "16px 20px" : "14px 20px" }}>
-                      {people.length === 0 ? (
-                        <span
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 8,
-                            height: 30,
-                            boxSizing: "border-box",
-                            padding: "0 12px",
-                            borderRadius: 6,
-                            border: "1px dashed var(--dash)",
-                            color: "var(--fg3)",
-                            fontSize: 12.5,
-                          }}
-                        >
-                          <PeopleMark />
-                          No agents yet
-                        </span>
-                      ) : (
-                        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                          {people.map((person) => (
-                            <PersonChip key={person.id} person={person} />
-                          ))}
+                    <td style={{ ...bodyCell(last), padding: "14px 16px 14px 20px" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                        <div style={{ flex: "1 1 auto", minWidth: 0 }}>
+                          {people.length === 0 ? (
+                            <span
+                              className="ws-person-meta"
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 8,
+                                minHeight: 28,
+                                color: "var(--fg2)",
+                                fontSize: 14,
+                                lineHeight: 1.4,
+                              }}
+                            >
+                              <PeopleMark />
+                              No agents yet
+                            </span>
+                          ) : (
+                            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px 18px" }}>
+                              {people.map((person) => (
+                                <PersonMeta key={person.id} person={person} />
+                              ))}
+                            </div>
+                          )}
                         </div>
-                      )}
+                        <OpenCue />
+                      </div>
                     </td>
                   </tr>
                 );
@@ -150,8 +180,8 @@ export function ProjectsScreen(props: { projects: Project[]; onOpen: (id: string
             display: "flex",
             alignItems: "center",
             gap: 16,
-            fontSize: 12,
-            color: "var(--fg3)",
+            fontSize: 14,
+            color: "var(--fg2)",
             padding: "0 4px",
           }}
         >
@@ -170,35 +200,119 @@ export function ProjectsScreen(props: { projects: Project[]; onOpen: (id: string
   );
 }
 
-function PersonChip({ person }: { person: Person }) {
+function PersonMeta({ person }: { person: Person }) {
   const active = person.agents.filter((agent) => agent.status === "active").length;
   const busy = active > 0;
   return (
     <span
+      className="ws-person-meta"
       style={{
         display: "inline-flex",
         alignItems: "center",
-        gap: 7,
-        height: 30,
-        boxSizing: "border-box",
-        padding: "0 10px 0 4px",
-        borderRadius: 6,
-        border: person.isYou ? "1px solid var(--accent-line)" : "1px solid var(--line)",
-        background: person.isYou ? "var(--accent-bg)" : "var(--panel)",
+        gap: 8,
+        minHeight: 28,
+        padding: 0,
+        border: "none",
+        borderRadius: 0,
+        background: "transparent",
+        boxShadow: "none",
         whiteSpace: "nowrap",
+        pointerEvents: "none",
       }}
     >
-      <Avatar initials={person.initials} avatar={person.avatar} size={22} />
-      <span style={{ fontSize: 12.5, fontWeight: 500, color: busy ? "var(--fg)" : "var(--fg2)" }}>
-        {person.isYou ? "You" : person.short}
+      <Avatar initials={person.initials} avatar={person.avatar} size={28} fontSize={13} />
+      <span style={{ fontSize: 14, fontWeight: 500, color: "var(--fg)" }}>{person.isYou ? "You" : person.short}</span>
+      <span style={{ fontSize: 13, color: "var(--fg2)" }}>{harnessLine(person)}</span>
+      <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, fontWeight: 600, color: "var(--fg)" }}>
+        <Dot on={busy} />
+        {busy ? "Active" : "Idle"}
       </span>
-      <span style={{ fontSize: 12, color: "var(--fg3)" }}>{harnessLine(person)}</span>
-      <StatusPill tone={busy ? "active" : "idle"}>{busy ? "Active" : "Idle"}</StatusPill>
       {person.agents.length > 1 ? (
-        <span style={{ fontSize: 12, color: "var(--fg2)", fontVariantNumeric: "tabular-nums" }}>
+        <span style={{ fontSize: 13, color: "var(--fg2)", fontVariantNumeric: "tabular-nums" }}>
           {active} of {person.agents.length}
         </span>
       ) : null}
+    </span>
+  );
+}
+
+function OverlapWarning({ count }: { count: number }) {
+  const files = count === 1 ? "1 file" : `${count} files`;
+  return (
+    <span
+      className="ws-overlap-warn"
+      role="status"
+      aria-label={`Warning: Overlap on ${files}`}
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        alignSelf: "flex-start",
+        gap: 6,
+        minHeight: 28,
+        boxSizing: "border-box",
+        padding: "3px 10px 3px 8px",
+        borderRadius: 8,
+        whiteSpace: "nowrap",
+        border: "2px solid var(--overview-overlap-line)",
+        background: "var(--overview-overlap-bg)",
+        color: "var(--overview-overlap-fg)",
+        boxShadow: "none",
+        fontSize: 14,
+        fontWeight: 700,
+        letterSpacing: "0.01em",
+        lineHeight: 1.2,
+        pointerEvents: "none",
+      }}
+    >
+      <WarningMark />
+      <span>Overlap</span>
+      <span aria-hidden="true">·</span>
+      <span style={{ fontVariantNumeric: "tabular-nums" }}>{files}</span>
+    </span>
+  );
+}
+
+function WarningMark() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      style={{ flex: "0 0 auto", display: "block" }}
+    >
+      <path d="M12 4.2 2.9 20.2a1.15 1.15 0 0 0 1 1.73h16.2a1.15 1.15 0 0 0 1-1.73L12 4.2z" />
+      <path d="M12 10v4.4" />
+      <path d="M12 17.3h.01" />
+    </svg>
+  );
+}
+
+function OpenCue() {
+  return (
+    <span
+      className="ws-projects-chevron"
+      aria-hidden="true"
+      style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", flex: "0 0 auto" }}
+    >
+      <svg
+        width="18"
+        height="18"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        style={{ display: "block" }}
+      >
+        <path d="m9 6 6 6-6 6" />
+      </svg>
     </span>
   );
 }
@@ -328,12 +442,12 @@ function plural(count: number, word: string): string {
 }
 
 const headCell: CSSProperties = {
-  padding: "11px 20px",
-  fontSize: 11,
-  fontWeight: 500,
-  letterSpacing: "0.06em",
+  padding: "12px 20px",
+  fontSize: 13,
+  fontWeight: 600,
+  letterSpacing: "0.04em",
   textTransform: "uppercase",
-  color: "var(--fg3)",
+  color: "var(--fg2)",
   background: "var(--panel2)",
   textAlign: "left",
   verticalAlign: "middle",
@@ -357,6 +471,6 @@ const countStrong: CSSProperties = {
   fontVariantNumeric: "tabular-nums",
 };
 
-const countMuted: CSSProperties = { ...countStrong, color: "var(--fg3)" };
+const countMuted: CSSProperties = { ...countStrong, color: "var(--fg2)" };
 
-const countMeta: CSSProperties = { fontSize: 12.5, color: "var(--fg3)" };
+const countMeta: CSSProperties = { fontSize: 14, color: "var(--fg2)" };
