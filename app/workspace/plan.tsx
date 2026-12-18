@@ -31,7 +31,7 @@ export function PlanColumn(props: {
   const firstOpen = planStages.find((stage) => stage.state !== "done");
 
   return (
-    <aside aria-label="Plan" className="ws-sans" style={columnStyle}>
+    <aside aria-label="Plan" className="ws-sans ws-pane" style={columnStyle}>
       <div style={headerRow}>
         <h2 style={titleStyle}>Plan</h2>
         <span style={{ fontSize: 12, color: "var(--fg3)", whiteSpace: "nowrap" }}>{meta}</span>
@@ -382,14 +382,15 @@ function actionButton(disabled: boolean, primary = false): CSSProperties {
 }
 
 const columnStyle: CSSProperties = {
-  flex: "1 1 390px",
-  height: "100%",
+  flex: "1 1 auto",
+  width: "100%",
+  maxHeight: "100%",
   minHeight: 0,
   minWidth: 0,
   overflowY: "auto",
   boxSizing: "border-box",
   padding: "16px 16px 18px",
-  background: "transparent",
+  background: "var(--bg)",
   borderLeft: "1px solid var(--line)",
   display: "flex",
   flexDirection: "column",

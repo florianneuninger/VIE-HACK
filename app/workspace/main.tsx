@@ -419,7 +419,7 @@ function Composer({ project, chatAgentId, draft, attachedTaskId, onDraft, onSend
   const label = current?.agent.label;
   const attached = attachedTaskId ? project.tasks.find((task) => task.id === attachedTaskId) : undefined;
   return (
-    <div style={{ marginTop: "auto", border: "1px solid var(--line)", borderRadius: 16, background: "var(--panel)", padding: "10px 12px", display: "flex", flexDirection: "column", gap: 8 }}>
+    <div style={{ border: "1px solid var(--line)", borderRadius: 16, background: "var(--panel)", padding: "10px 12px", display: "flex", flexDirection: "column", gap: 8 }}>
       {attached ? (
         <span style={{ alignSelf: "flex-start", display: "inline-flex", alignItems: "center", gap: 6, minHeight: 24, padding: "2px 6px", border: "1px solid var(--accent-line)", borderRadius: 4, background: "var(--accent-bg)", fontSize: 12 }}>
           <IdChip id={attached.id} />
@@ -770,7 +770,7 @@ export function MainColumn(props: {
     body = <EmptyChat title={`You have no agent on ${project.name}`} body="Start one on the left, then take a task from the plan. The conversation stays folded until you open it." />;
   } else {
     body = (
-      <div style={{ display: "flex", flexDirection: "column", gap: 16, flex: 1, minHeight: "100%" }} aria-label={chat ? `Work for ${chat.agent.label}` : "Work"}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 16 }} aria-label={chat ? `Work for ${chat.agent.label}` : "Work"}>
         {overlaps.length === 0 && props.settledNote ? (
           <div role="status" style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 12px", borderRadius: 12, background: "var(--panel2)", border: "1px solid var(--line)", fontSize: 13, color: "var(--fg2)" }}>
             {props.settledNote}
@@ -794,18 +794,17 @@ export function MainColumn(props: {
             ))}
           </div>
         ) : null}
-        <Composer project={project} chatAgentId={chatAgentId} draft={props.draft} attachedTaskId={props.attachedTaskId} onDraft={props.onDraft} onSend={props.onSend} onChatAgent={props.onChatAgent} />
       </div>
     );
   }
 
   return (
-    <section className="ws-sans ws-main" aria-label="Work" style={{ flex: "999 1 560px", minWidth: 0, height: "100%", background: "var(--panel)", display: "flex", flexDirection: "column", overflow: "hidden", color: "var(--fg)", fontSize: 14, lineHeight: 1.5 }}>
+    <section className="ws-sans ws-main ws-pane" aria-label="Work" style={{ flex: "1 1 auto", width: "100%", minWidth: 0, minHeight: 0, maxHeight: "100%", background: "var(--panel)", display: "flex", flexDirection: "column", overflow: "hidden", color: "var(--fg)", fontSize: 14, lineHeight: 1.5 }}>
       <style>{`
         .ws-main button, .ws-main textarea, .ws-main select { font: inherit; }
         .ws-main button:focus-visible, .ws-main textarea:focus-visible, .ws-main select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
       `}</style>
-      <div style={{ display: "flex", alignItems: "flex-end", flexWrap: "wrap", gap: 2, borderBottom: "1px solid var(--line)", padding: "0 20px", flex: "0 0 auto" }}>
+      <div style={{ display: "flex", alignItems: "flex-end", flexWrap: "wrap", gap: 2, borderBottom: "1px solid var(--line)", padding: "0 20px", flex: "0 0 auto", position: "relative", zIndex: 6 }}>
         <button type="button" aria-current={tab === "chat" ? "page" : undefined} onClick={props.onOpenChat} style={tabStyle(tab === "chat")}>
           {chat ? (
             <>
@@ -842,11 +841,16 @@ export function MainColumn(props: {
           ) : null}
         </div>
       </div>
-      <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "18px 32px 24px", display: "flex", flexDirection: "column", gap: 16 }}>
+      <div className="ws-main-scroll" style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "18px var(--ws-gutter, 32px) 24px", display: "flex", flexDirection: "column", gap: 16 }}>
         <ProjectStatusLine project={project} agent={chat?.agent} />
         <AttentionPanel project={project} chatAgentId={chatAgentId} onSettle={props.onSettle} onApplyPlan={props.onApplyPlan} onDiscardPlan={props.onDiscardPlan} />
         {body}
       </div>
+      {tab === "chat" ? (
+        <div className="ws-chatbar">
+          <Composer project={project} chatAgentId={chatAgentId} draft={props.draft} attachedTaskId={props.attachedTaskId} onDraft={props.onDraft} onSend={props.onSend} onChatAgent={props.onChatAgent} />
+        </div>
+      ) : null}
     </section>
   );
 }

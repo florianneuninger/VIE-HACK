@@ -27,7 +27,7 @@ export function AgentsColumn(props: {
   const showStarter = you !== undefined && (you.agents.length === 0 || anotherOpen);
 
   return (
-    <aside aria-label="Agents" className="ws-sans" style={columnStyle}>
+    <aside aria-label="Agents" className="ws-sans ws-pane" style={columnStyle}>
       <div style={headerRow}>
         <h2 style={titleStyle}>Agents</h2>
         <span style={metaStyle}>{columnMeta(rows.length, active, subagentCount)}</span>
@@ -319,14 +319,15 @@ function BranchIcon() {
 }
 
 const columnStyle: CSSProperties = {
-  flex: "1 1 300px",
-  height: "100%",
+  flex: "1 1 auto",
+  width: "100%",
+  maxHeight: "100%",
   minHeight: 0,
   minWidth: 0,
   overflowY: "auto",
   boxSizing: "border-box",
   padding: "16px 14px 18px",
-  background: "transparent",
+  background: "var(--bg)",
   borderRight: "1px solid var(--line)",
   display: "flex",
   flexDirection: "column",
