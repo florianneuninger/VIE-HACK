@@ -103,13 +103,13 @@ function Markdown({ text, variant }: { text: string; variant: "chat" | "doc" }) 
         if (numbered || bullets) {
           const List = numbered ? "ol" : "ul";
           return (
-            <List key={key} style={{ margin: bullets ? "10px 0 0" : 0, paddingLeft: bullets ? 22 : 20, fontSize: size, lineHeight: bullets ? 1.8 : 1.7, color }}>
+            <List key={key} style={{ margin: doc ? "8px 0 14px" : 0, paddingLeft: bullets ? 22 : 20, listStyleType: bullets ? "disc" : "decimal", fontSize: size, lineHeight: bullets ? 1.8 : 1.7, color }}>
               {lines.map((line, lineIndex) => <li key={`${key}-${lineIndex}`}>{inlineNodes(line.replace(numbered ? /^\d+\.\s+/ : /^[-*]\s+/, ""), `${key}-${lineIndex}`)}</li>)}
             </List>
           );
         }
         return (
-          <p key={key} style={{ margin: 0, fontSize: size, lineHeight: 1.55, color }}>
+          <p key={key} style={{ margin: doc ? "0 0 12px" : 0, fontSize: size, lineHeight: 1.55, color }}>
             {lines.map((line, lineIndex) => <span key={`${key}-${lineIndex}`}>{lineIndex > 0 ? <br /> : null}{inlineNodes(line, `${key}-${lineIndex}`)}</span>)}
           </p>
         );
@@ -417,6 +417,11 @@ function DocView({ project, docPath, docMode, docDraft, docDirty, onDocMode, onD
   const name = baseName(path);
   const changed = doc ? changedLineCount(doc.body, docDraft) : changedLineCount("", docDraft);
   const lines = docDraft.length === 0 ? [""] : docDraft.split("\n");
+  const editorLines = Math.max(lines.length, 16);
+  const linePx = 24;
+  const editorPadTop = 14;
+  const editorPadBottom = 18;
+  const editorHeight = editorLines * linePx + editorPadTop + editorPadBottom;
   const modeStyle = (pressed: boolean): CSSProperties => ({ height: 26, boxSizing: "border-box", padding: "0 10px", borderRadius: 4, border: pressed ? "1px solid var(--line)" : "1px solid transparent", background: pressed ? "var(--panel)" : "transparent", color: pressed ? "var(--fg)" : "var(--fg2)", fontWeight: pressed ? 600 : 500, fontSize: 12.5, boxShadow: pressed ? "var(--shadow)" : "none", cursor: "pointer" });
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -451,18 +456,18 @@ function DocView({ project, docPath, docMode, docDraft, docDirty, onDocMode, onD
         </article>
       ) : (
         <div className="ws-mono" style={{ display: "flex", border: "1px solid var(--line)", borderRadius: 8, background: "var(--panel)", boxShadow: "var(--shadow)", overflow: "hidden" }}>
-          <div aria-hidden style={{ flex: "0 0 52px", padding: "14px 12px 14px 0", textAlign: "right", color: "var(--fg3)", fontSize: 12, lineHeight: "24px" }}>
-            {lines.map((_, index) => <div key={index}>{index + 1}</div>)}
+          <div aria-hidden style={{ flex: "0 0 52px", boxSizing: "border-box", height: editorHeight, padding: `${editorPadTop}px 12px ${editorPadBottom}px 0`, textAlign: "right", color: "var(--fg3)", fontSize: 12, lineHeight: `${linePx}px` }}>
+            {Array.from({ length: editorLines }, (_, index) => <div key={index}>{index + 1}</div>)}
           </div>
           <textarea
             className="ws-mono"
             aria-label={`${name} source`}
             value={docDraft}
             spellCheck={false}
-            rows={Math.max(lines.length, 16)}
+            rows={editorLines}
             onChange={(event) => onDocDraft(event.target.value)}
             onKeyDown={(event) => { if ((event.metaKey || event.ctrlKey) && event.key === "s") { event.preventDefault(); onSaveDoc(); } }}
-            style={{ flex: 1, minWidth: 0, border: 0, resize: "none", background: "transparent", color: "var(--fg)", fontSize: 13, lineHeight: "24px", padding: "14px 20px 14px 14px" }}
+            style={{ flex: 1, minWidth: 0, boxSizing: "border-box", height: editorHeight, border: 0, resize: "none", background: "transparent", color: "var(--fg)", fontSize: 13, lineHeight: `${linePx}px`, padding: `${editorPadTop}px 20px ${editorPadBottom}px 14px`, whiteSpace: "pre", overflowX: "auto", overflowY: "hidden" }}
           />
         </div>
       )}

@@ -11,9 +11,202 @@ Over the limit, the server closes the socket with code 4429.
 The close frame carries Retry-After.
 `;
 
-const readme = `# relay-server
+const relayReadme = `# relay-server
 
-Realtime message relay. See SPEC.md for the rate-limit rules.
+Realtime message relay for the web and mobile clients.
+The gateway accepts a WebSocket, checks the API key, and forwards the message.
+\`SPEC.md\` has the rate-limit rules.
+\`BRAND_GUIDE.md\` has the product name and the workspace tokens.
+
+## What the gateway does
+
+Every message takes the same path through the gateway.
+
+- \`src/gateway/socket.ts\` accepts the connection and runs \`onMessage\`.
+- \`src/gateway/auth.ts\` checks the API key before a message is accepted.
+- \`src/gateway/ratelimit.ts\` keeps one in-memory token bucket per API key.
+- \`src/webhooks/retry.ts\` sends a webhook again when the first delivery fails.
+- \`src/metrics/otel.ts\` exports OpenTelemetry. \`src/metrics/legacy.ts\` is the previous path.
+- \`src/config/load.ts\` loads typed config.
+- The health check answers on its own endpoint, ahead of the socket path.
+
+Past the limit, the server closes the socket with code \`4429\`.
+The close frame carries \`Retry-After\`.
+\`SPEC.md\` still allows 100 messages per 10 seconds.
+\`T-14\` raises that to 120, kept in memory, for release 0.9.
+
+## Release 0.9
+
+The work now is to harden the gateway.
+After that: load-test, drop \`/v1\` polling, and ship 0.9.
+
+- \`T-11\` moved the server to Node 22. Theo's Claude Code did it on \`chore/node-22\`.
+- \`T-10\` added the health check. Jonas's Codex owns it, and it is done.
+- \`T-14\` rate-limits WebSocket clients. Mara's Claude Code 1 is on \`feat/rate-limit\`.
+- \`T-19\` is the rate-limit fixtures. Mara's Claude Code 2 is on \`feat/rl-fixtures\`.
+- \`T-22\` types the config loader. Mara's Codex is on \`feat/config-loader\`.
+- \`T-12\` retries failed webhooks. Jonas's Codex is on \`fix/webhook-retry\`.
+- \`T-15\` moves metrics to OpenTelemetry. Priya's Grok Build is on \`feat/otel-metrics\`.
+- \`T-17\` documents the rate-limit headers once \`T-14\` is done.
+- \`T-18\` load-tests 10k sockets once the limit, the fixtures, and webhook retry are done.
+- \`T-16\` drops \`/v1\` polling once metrics and the config loader are done.
+- \`T-20\` cuts release 0.9 once the docs, the load test, and the polling removal are done.
+
+## In the workspace
+
+Open \`relay-server\` from the project list.
+The left rail lists Mara, Jonas, Priya, and Theo, and the harness each one is running.
+Chat is Mara's thread with Claude Code 1 on \`T-14\`.
+The steps in that thread are a token bucket in \`src/gateway/ratelimit.ts\`.
+The check lives in \`onMessage\`.
+The test-writer subagent owns \`test/ratelimit.test.ts\`.
+An explorer subagent has already mapped the socket handlers.
+Jonas's reviewer subagent is reading \`src/webhooks/retry.ts\`.
+
+Mara's Claude Code 1 holds a strict lock on \`src/gateway/ratelimit.ts\`.
+It also has a warning on \`src/gateway/socket.ts\`.
+Jonas's Codex holds a strict lock on \`src/webhooks/retry.ts\` and a warning on that same file.
+The shared \`socket.ts\` waits in the chat until someone takes it, leaves it, or locks it.
+Claude Code 2 has a warning on \`test/fixtures/clients.ts\`.
+The test-writer warning is on \`test/ratelimit.test.ts\`.
+Mara's Codex holds a strict lock on \`src/config/load.ts\`.
+Mara's Grok Build is idle on \`main\`. Its claim on \`src/gateway/auth.ts\` has expired.
+Priya's Grok Build is idle on \`feat/otel-metrics\`.
+The warning on \`src/metrics/otel.ts\` is still open.
+The claim on \`src/metrics/legacy.ts\` has expired.
+Theo's Claude Code is idle on \`chore/node-22\`. Its claim on \`package.json\` has expired.
+The plan graph draws the tasks in four stages, from the finished upgrade to release 0.9.
+The docs in the title bar are this file, \`SPEC.md\`, and \`BRAND_GUIDE.md\`.
+`;
+
+const mobileReadme = `# mobile-checkout
+
+One-tap checkout for the mobile app, for the spring release.
+The shopper pays from a single sheet and stays in the cart.
+\`SPEC.md\` puts Apple Pay in the payment sheet.
+\`BRAND_GUIDE.md\` is the shared token file.
+
+## What checkout does
+
+The cart totals the order.
+The payment sheet takes the charge.
+The address form checks the postcode before the order can be placed.
+
+- \`src/pay/ApplePaySheet.tsx\` is the payment sheet. Apple Pay is the button inside it.
+- \`src/pay/usePayment.ts\` starts and finishes a charge for that sheet.
+- \`src/forms/Postcode.tsx\` and \`src/forms/validate.ts\` check the postcode as the shopper types.
+- \`src/cart/totals.ts\` is the cart total. A delivery estimate will read from it.
+
+## The spring release
+
+The work now is to ship one-tap checkout.
+After that: saved addresses and delivery estimates.
+
+- \`M-06\`, the payment sheet, is done.
+- \`M-07\` puts Apple Pay in that sheet. Jonas's Codex is on \`feat/apple-pay\`.
+- \`M-08\` validates postcodes as you type. Priya's Grok Build is on \`fix/postcode\`.
+- \`M-11\` refactors the cart totals. Priya's Claude Code is on \`refactor/cart\`.
+- \`M-09\` remembers the last address once postcode validation is done.
+- \`M-10\` puts a delivery estimate in the cart once the totals refactor is done.
+
+## In the workspace
+
+Open \`mobile-checkout\` from the project list.
+Jonas and Priya are the people with agents running.
+Jonas's Codex holds a strict lock on \`src/pay/ApplePaySheet.tsx\`.
+It also has a warning on \`src/pay/usePayment.ts\`.
+The ui-checker subagent is reading the sheet snapshots.
+Priya's Grok Build has warnings on \`src/forms/Postcode.tsx\` and \`src/forms/validate.ts\`.
+Priya's Claude Code holds a strict lock on \`src/cart/totals.ts\`.
+Start an agent on the left, then take \`M-09\` or \`M-10\` from the plan.
+The plan graph has three stages.
+First the finished sheet, then the three tasks that need it, then the two that wait.
+The docs in the title bar are this file, \`SPEC.md\`, and \`BRAND_GUIDE.md\`.
+`;
+
+const billingReadme = `# billing-dashboard
+
+The invoice screen finance uses to close the month.
+It lists every invoice.
+It is growing a filter for the ones past their due date, plus an export.
+This README is the only doc on the project.
+
+## What the dashboard does
+
+The screen is a list of invoices.
+The overdue filter keeps the rows whose due date has passed.
+Export is how a month-end close leaves the screen.
+
+- The invoice list is the screen itself. It is already in place.
+- \`src/invoices/filter.ts\` is the overdue filter. It reads the list and keeps the past-due rows.
+- Export is the next surface. The branch reserved for it is \`feat/export\`.
+- That export branch has no file claim yet.
+
+## Month end
+
+The work now is to close the invoice gaps before month end.
+Next is the export, alongside the overdue filter already underway.
+
+- \`B-02\`, the invoice list, is done. Theo's Codex owns it.
+- \`B-03\`, the overdue filter, is in progress. Theo's Codex is on \`feat/overdue\`.
+- Export has no task yet. Mara's Claude Code is idle on \`feat/export\` and holds no files.
+
+## In the workspace
+
+Open \`billing-dashboard\` from the project list.
+Theo is the person with an active agent. His Codex has a warning on \`src/invoices/filter.ts\`.
+Your Claude Code is on the repository and idle.
+Select it and the chat is with that agent.
+The plan graph has two stages: the finished list, then the filter that needs the list.
+The docs in the title bar are this README only.
+`;
+
+const infraReadme = `# infra-terraform
+
+Terraform for the environments the other repositories ship to.
+\`relay-server\`, \`mobile-checkout\`, \`billing-dashboard\`, and \`docs-site\` are the applications.
+This repository is where a change to those environments is written, reviewed, and applied.
+
+## What it is for
+
+- One repository holds the environment definitions, on \`main\`, apart from each application.
+- A change here gives one of those applications a new environment.
+- That covers the relay gateway, checkout, the billing dashboard, and the docs site.
+- The plan for that work is still unset.
+- An agent drafts tasks, and they show up in stages on the right.
+
+## In the workspace
+
+Open \`infra-terraform\` from the project list.
+Priya has one Grok Build agent here. It is idle on \`main\` and holds no files.
+Start an agent on the left. It can draft the first tasks.
+The plan column has no stages until those tasks exist.
+This README is the only doc in the title bar.
+`;
+
+const docsSiteReadme = `# docs-site
+
+The published docs for the product.
+Readers come here for the relay, the checkout, and the billing screens.
+Each application keeps its own working notes.
+This site is the copy written for people outside the team.
+
+## What the site publishes
+
+- From \`relay-server\`: the gateway, socket close code \`4429\`, and the \`Retry-After\` frame.
+- Those relay rules sit in that repo's \`SPEC.md\` until this site publishes them.
+- From \`mobile-checkout\`: one-tap checkout, and Apple Pay inside the payment sheet.
+- From \`billing-dashboard\`: the invoice list and the overdue filter.
+- That billing copy uses the billing project's README as its source.
+- \`infra-terraform\` stays internal. Environment definitions stay off the public site.
+
+## In the workspace
+
+Open \`docs-site\` from the project list.
+You are the only person on it, and no agent is running.
+Start an agent on the left. It can draft the first tasks for the plan.
+The plan is still unset, so the right column is waiting for those tasks.
+This README is the only doc in the title bar. It is the starting note for the site.
 `;
 
 const brand = `# Brand
@@ -68,7 +261,7 @@ export const projects: Project[] = [
     now: "Harden the gateway for the 0.9 release.",
     next: "Load-test, drop /v1 polling, ship 0.9.",
     docs: [
-      { path: "README.md", updatedAt: "Yesterday", updatedBy: "Mara", body: readme },
+      { path: "README.md", updatedAt: "Yesterday", updatedBy: "Mara", body: relayReadme },
       { path: "SPEC.md", updatedAt: "11:20", updatedBy: "Jonas", body: spec },
       { path: "BRAND_GUIDE.md", updatedAt: "Monday", updatedBy: "Priya", body: brand },
     ],
@@ -220,7 +413,7 @@ export const projects: Project[] = [
     now: "Ship one-tap checkout for the spring release.",
     next: "Saved addresses and delivery estimates.",
     docs: [
-      { path: "README.md", updatedAt: "Tuesday", updatedBy: "Priya", body: "# mobile-checkout\n\nOne-tap checkout.\n" },
+      { path: "README.md", updatedAt: "Tuesday", updatedBy: "Priya", body: mobileReadme },
       { path: "SPEC.md", updatedAt: "Tuesday", updatedBy: "Jonas", body: "# Checkout spec\n\nApple Pay lives in the payment sheet.\n" },
       { path: "BRAND_GUIDE.md", updatedAt: "Monday", updatedBy: "Priya", body: brand },
     ],
@@ -299,7 +492,7 @@ export const projects: Project[] = [
     path: "~/code/billing-dashboard",
     now: "Close the invoice gaps before month end.",
     next: "Export and the overdue filter.",
-    docs: [{ path: "README.md", updatedAt: "Friday", updatedBy: "Theo", body: "# billing-dashboard\n" }],
+    docs: [{ path: "README.md", updatedAt: "Friday", updatedBy: "Theo", body: billingReadme }],
     chat: [],
     tasks: [
       { id: "B-02", title: "Invoice list", status: "done", ownerAgentId: "cx-theo-b", needs: [] },
@@ -354,7 +547,7 @@ export const projects: Project[] = [
     path: "~/code/infra-terraform",
     now: "Not set yet",
     next: "Not set yet",
-    docs: [{ path: "README.md", updatedAt: "Monday", updatedBy: "Priya", body: "# infra\n" }],
+    docs: [{ path: "README.md", updatedAt: "Monday", updatedBy: "Priya", body: infraReadme }],
     chat: [],
     tasks: [],
     people: [
@@ -387,7 +580,7 @@ export const projects: Project[] = [
     path: "~/code/docs-site",
     now: "Not set yet",
     next: "Not set yet",
-    docs: [{ path: "README.md", updatedAt: "—", updatedBy: "—", body: "# docs-site\n\nNothing here yet.\n" }],
+    docs: [{ path: "README.md", updatedAt: "Today", updatedBy: "Mara", body: docsSiteReadme }],
     chat: [],
     tasks: [],
     people: [{ id: "mara", name: "Mara Okafor", short: "Mara", initials: "MO", avatar: 1, isYou: true, agents: [] }],
