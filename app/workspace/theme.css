@@ -1,0 +1,107 @@
+.t-light {
+  --bg: #f5f5f7;
+  --chrome: #ededf0;
+  --panel: #ffffff;
+  --panel2: #f9f9fa;
+  --line: #e2e2e7;
+  --line2: #ececf0;
+  --hover: #f2f2f5;
+  --dash: #b9b9c2;
+  --fg: #0e0e11;
+  --fg2: #51515a;
+  --fg3: #686872;
+  --accent: #4f46e5;
+  --accent-bg: #eef0ff;
+  --accent-line: #c9cdfb;
+  --btn: #0e0e11;
+  --on-btn: #ffffff;
+  --ok: #16a34a;
+  --ok-fg: #15803d;
+  --ok-ring: rgba(22, 163, 74, 0.16);
+  --warn: #b86e00;
+  --warn-fg: #8a5300;
+  --warn-bg: #fff5e3;
+  --warn-line: #f1dbaf;
+  --lock: #0e0e11;
+  --on-lock: #ffffff;
+  --conf: #b91c1c;
+  --conf-bg: #fef3f2;
+  --conf-line: #f4c7c3;
+  --a1: #e0e7ff;
+  --a1f: #3730a3;
+  --a2: #ccfbf1;
+  --a2f: #115e59;
+  --a3: #fce7f3;
+  --a3f: #9d174d;
+  --a4: #fef0c7;
+  --a4f: #92400e;
+  --shadow: 0 1px 2px rgba(16, 16, 20, 0.05);
+  color-scheme: light;
+}
+
+.t-dark {
+  --bg: #09090b;
+  --chrome: #0d0d10;
+  --panel: #121215;
+  --panel2: #17171b;
+  --line: #26262c;
+  --line2: #1e1e23;
+  --hover: #1b1b20;
+  --dash: #4a4a53;
+  --fg: #ededf0;
+  --fg2: #a3a3ad;
+  --fg3: #868691;
+  --accent: #a5a8ff;
+  --accent-bg: #1d1e3a;
+  --accent-line: #3a3c77;
+  --btn: #ededf0;
+  --on-btn: #0b0b0d;
+  --ok: #4ade80;
+  --ok-fg: #4ade80;
+  --ok-ring: rgba(74, 222, 128, 0.16);
+  --warn: #f5b14c;
+  --warn-fg: #f5b14c;
+  --warn-bg: #241a0b;
+  --warn-line: #4a3412;
+  --lock: #ededf0;
+  --on-lock: #0b0b0d;
+  --conf: #ff8a80;
+  --conf-bg: #231112;
+  --conf-line: #5a2427;
+  --a1: #262a5c;
+  --a1f: #c9ccff;
+  --a2: #0f3b37;
+  --a2f: #99f0e0;
+  --a3: #45182f;
+  --a3f: #f9c6e0;
+  --a4: #3d2b12;
+  --a4f: #fbdc8e;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+  color-scheme: dark;
+}
+
+.ws-root {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+.ws-root button,
+.ws-root input,
+.ws-root textarea,
+.ws-root select {
+  font: inherit;
+}
+
+.ws-mono {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.ws-sans {
+  font-family: var(--font-inter), Inter, ui-sans-serif, system-ui, sans-serif;
+}
