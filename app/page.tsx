@@ -114,6 +114,9 @@ export default function Home() {
             </span>
           </a>
           <nav className="hidden items-center gap-5 md:flex" aria-label="Bereiche">
+            <a className={navLink} href="/workspace">
+              Workspace
+            </a>
             <a className={navLink} href="#agents">
               Agents
             </a>
@@ -159,6 +162,9 @@ export default function Home() {
             <Stat tone="bg-tile-mist text-ink" label="Tasks frei" value={String(tasks.filter((task) => task.status === "unclaimed").length)} />
           </dl>
           <nav className="flex flex-wrap gap-2 md:hidden" aria-label="Bereiche">
+            <a className="rounded-pill bg-surface-muted px-3 py-1 text-sm" href="/workspace">
+              Workspace
+            </a>
             <a className="rounded-pill bg-surface-muted px-3 py-1 text-sm" href="#agents">
               Agents
             </a>
