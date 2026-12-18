@@ -388,6 +388,7 @@ function createMainWindow() {
     show: false,
     title: "VIE HACK",
     backgroundColor: "#f4f4f5",
+    ...(process.platform === "darwin" ? { titleBarStyle: "hidden", trafficLightPosition: { x: 16, y: 16 } } : {}),
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       sandbox: true,

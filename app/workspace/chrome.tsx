@@ -13,7 +13,7 @@ export function Chrome(props: {
 
   return (
     <header
-      className={`ws-sans t-${theme}`}
+      className={`ws-sans ws-chrome t-${theme}`}
       style={{
         minHeight: 44,
         height: "auto",
@@ -32,8 +32,8 @@ export function Chrome(props: {
         lineHeight: 1.45,
       }}
     >
-      <style>{`.ws-chrome-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}`}</style>
-      <div aria-hidden="true" style={{ display: "flex", gap: 8, marginRight: 6 }}>
+      <style>{`.ws-chrome-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.vie-desktop .ws-chrome{-webkit-app-region:drag;user-select:none}.vie-desktop .ws-chrome a,.vie-desktop .ws-chrome button,.vie-desktop .ws-chrome input{-webkit-app-region:no-drag}.vie-darwin .ws-chrome-dots{visibility:hidden}`}</style>
+      <div aria-hidden="true" className="ws-chrome-dots" style={{ display: "flex", gap: 8, marginRight: 6 }}>
         <span style={dot} />
         <span style={dot} />
         <span style={dot} />
