@@ -29,6 +29,7 @@ const agentLabels: Record<CodingAgentKind, string> = {
   "claude-code": "Claude Code",
   codex: "Codex",
   "grok-build": "Grok Build",
+  custom: "Custom",
 };
 
 const statusLabels: Record<AgentStatus, string> = {
@@ -47,6 +48,7 @@ const kindSwatch: Record<CodingAgentKind, string> = {
   "claude-code": "bg-tile-petrol",
   codex: "bg-tile-olive",
   "grok-build": "bg-tile-graphite",
+  custom: "bg-tile-graphite",
 };
 
 const taskLabels: Record<TaskStatus, string> = {

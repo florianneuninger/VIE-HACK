@@ -40,6 +40,7 @@ import { claimPathsEqual } from "@/src/lib/claims";
 import { agentBranch, assertGitRepo, changedFiles, createAgentWorktree, removeAgentWorktree } from "@/src/git/worktree";
 import { readMarkdown, writeMarkdown } from "@/src/git/markdown";
 import { worktreesRootFor } from "./paths";
+import { defaultSetupPorts, performSetup, SETUP_OPS, type SetupPorts } from "./setup";
 
 export interface DispatchContext {
   dataPath: string;
@@ -176,9 +177,12 @@ export async function perform(
   ctx: DispatchContext,
   raw: unknown,
   ports: Ports = defaultPorts,
+  setupPorts: SetupPorts = defaultSetupPorts,
 ): Promise<unknown> {
   const body = asRecord(raw);
   const op = asString(body.op, "op");
+
+  if (SETUP_OPS.has(op)) return performSetup(ctx, op, body, ports, setupPorts);
 
   if (op === "snapshot") {
     const state = await readControlPlane(ctx.dataPath, ctx.now);

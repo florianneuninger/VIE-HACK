@@ -5,7 +5,8 @@
  */
 
 export const CODING_AGENT_KINDS = ["claude-code", "codex", "grok-build"] as const;
-export type CodingAgentKind = (typeof CODING_AGENT_KINDS)[number];
+/** The three built-in harnesses, or `custom` for one the person added in setup. */
+export type CodingAgentKind = (typeof CODING_AGENT_KINDS)[number] | "custom";
 
 export const AGENT_STATUSES = ["active", "idle", "done"] as const;
 export type AgentStatus = (typeof AGENT_STATUSES)[number];
@@ -24,6 +25,8 @@ export const ACTIVITY_KINDS = [
   "task_done",
   "handoff",
   "pr_opened",
+  "agent_started",
+  "agent_stopped",
 ] as const;
 export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
 
@@ -44,6 +47,10 @@ export interface CodingAgent {
   branch: string | null;
   /** Set when isolation uses a git worktree in addition to the branch. */
   worktree: string | null;
+  /** Harness from setup, e.g. "claude-code" or "custom-aider". Absent on older agents. */
+  harnessId?: string;
+  /** Display name of that harness, e.g. "Aider". */
+  harnessLabel?: string;
 }
 
 export interface Project {
