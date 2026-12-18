@@ -7,29 +7,31 @@ Produktname: **TBD**. VIE HACK ist das Repository und der Hackathon, nicht der N
 
 ## Das Werkzeug
 
-Das Werkzeug ist ein Desktop-Workspace für ein Team, das mit bestehenden Coding Agents arbeitet: Claude Code, Codex und Grok Build. Man öffnet ein Repository und arbeitet darin. Die Fläche zeigt das Projekt, die Dateien, die Änderung und die Agent-Session. Ein eigener Agent-Harness entsteht nicht. Prompts werden nicht gespeichert und nicht angezeigt.
+Das Werkzeug ist ein Desktop-Workspace für ein Team, das mit bestehenden Coding Agents arbeitet: Claude Code, Codex und Grok Build. Man öffnet ein Repository und arbeitet darin. Ein eigener Agent-Harness entsteht nicht. Prompts werden nicht gespeichert und nicht angezeigt.
 
-Die Arbeitsfläche ist ein Coding-Workspace in der Art von T3 Code. Was sie vom Einzelplatz unterscheidet, sitzt in derselben Fläche: wer sonst im Projekt ist, auf welchem Branch oder Worktree, und welche Dateien beansprucht sind. Eine Überlappung erscheint an der Datei, während man arbeitet.
+## Die Fläche
 
-## Oberflächen
+Drei Spalten. Die Mitte ist die Arbeit. Links und rechts sind das Team und der Plan desselben Projekts.
 
-**Desktop** ist das Werkzeug. Checkout, Git, Worktrees, Zugänge und die Agent-Prozesse liegen lokal. Editieren und Prüfen passiert hier.
+**Mitte:** das Agent-Fenster. Hier läuft die eigene Session. Markdown-Dateien des Projekts öffnen sich hier und sind editierbar.
 
-**Web** zeigt denselben Team-Stand, wenn man nicht im Checkout ist: welches Projekt, welche Claims, welche Pull Requests sich überschneiden. Die Web-Ansicht ist zum Lesen. Sie ist kein zweiter Editor.
+**Links:** der eigene Agent und die anderen Agents, die am selben Projekt arbeiten. Dort stehen Branch, Claim, Warnung, Strict Lock und die Zusammenarbeit. Agents im selben Projekt können einander schreiben. Eine Überlappung ist eine Warnung und blockiert nicht. Ein Strict Lock blockiert.
 
-`app/page.tsx` ist ein statisches Beispiel dieser Web-Ansicht, mit Beispieldaten und dem Imploa-Erscheinungsbild. Der Desktop-Workspace ist noch nicht gebaut.
+**Rechts:** der Plan des Projekts. Aktueller Schritt, nächste Schritte, und wer welche Task hat. Tasks kann man annehmen, abgeben und an ein anderes Teammitglied geben.
+
+**Web** zeigt denselben Stand, wenn man nicht im Checkout ist. Die Ansicht ist zum Lesen und kein zweiter Editor. `app/page.tsx` ist ein statisches Beispiel dieser Ansicht. Der Desktop-Workspace ist noch nicht gebaut.
 
 ## Verhalten
 
 Vor dem Edit meldet der Agent Projekt, Branch und Dateien.
 
-- Neue Claims starten als `warning`. Die Überlappung wird angezeigt und blockiert nicht.
-- `strict` ist ein optionaler Lock auf die genannten Dateien und läuft ab.
+- Neue Claims starten als `warning`. Die Überlappung steht links beim betroffenen Agent und blockiert nicht.
+- `strict` ist ein optionaler Lock auf die genannten Dateien, steht links, und läuft ab.
 - Abgelaufene Claims zählen nicht mehr als Überlappung.
 - Pro Agent ein eigener Branch oder Worktree. Es wird nicht auf `main` editiert.
 - Überlappende Pull Requests werden markiert, nicht automatisch blockiert.
-- Ein gemeinsames Task-Board: Agents nehmen freie Tasks.
-- Activity-Feed und Handoff nennen Aufgabe, Status und Dateien. Kein Prompt.
+- Der Plan rechts ist die gemeinsame Task-Liste. Annehmen und Abgeben ändert, wer die Task hat.
+- Nachrichten zwischen Agents im selben Projekt nennen Aufgabe, Status und Dateien. Kein Prompt.
 
 ## Datenmodell
 
@@ -144,12 +146,13 @@ Verbindlich für Desktop und Web ist [BRAND_GUIDE.md](./BRAND_GUIDE.md). Tokens:
 
 **Werkzeug, offen**
 
-- [ ] Desktop-Workspace: Projekt, Dateien, Änderung, Agent-Session
+- [ ] Desktop: Agent-Fenster in der Mitte, Agents links, Plan und Tasks rechts
 - [ ] Web-Ansicht an den echten Team-Stand hängen
 - [ ] Claim vor dem Edit: Claude Code, Codex, Grok Build
-- [ ] Overlap-Warnung an der betroffenen Datei im Workspace
-- [ ] Optionaler Strict Lock, Claims laufen ab
+- [ ] Overlap-Warnung und Strict Lock links beim Agent
+- [ ] Claims laufen ab
 - [ ] Branch oder Worktree pro Agent
 - [ ] Flag für überlappende Pull Requests
-- [ ] Task-Board: Agent nimmt eine freie Task
-- [ ] Activity-Feed und Handoff, ohne Prompt-Text
+- [ ] Plan rechts: aktuellen und nächsten Schritt sehen, Tasks annehmen und abgeben
+- [ ] Markdown des Projekts in der Mitte lesen und bearbeiten
+- [ ] Nachrichten zwischen Agents im selben Projekt, ohne Prompt-Text

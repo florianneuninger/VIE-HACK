@@ -6,25 +6,25 @@ Product name: **TBD**. VIE HACK is the repository and the hackathon, not the pro
 
 ## English
 
-You open a repository and work in it: the project, the files, the change, and the agent session. Claude Code, Codex, and Grok Build stay the agents. Prompts are not stored and not shown.
+You open a repository and work in three columns. The middle is your agent. The left is you and the other agents on this project: their claims, warnings, locks, and a channel where those agents can talk to each other. The right is the plan: the current step, the next steps, and the tasks you can take, release, or hand to someone else. Markdown files of the project open in the middle and can be edited.
 
-In that same workspace you see who else is in the project, on which branch or worktree, and which files they have claimed. An overlap is a warning on the file while you work. A strict lock is optional and expires. The feed shows the task, the status, and the files.
+Claude Code, Codex, and Grok Build stay the agents. Prompts are not stored and not shown.
 
 **Desktop** is the tool. The checkout, git, worktrees, and the agent processes are local.
 
-**Web** is the same team state when you are away from the checkout: who is in which project, which claims are live, which pull requests overlap. It is for reading.
+**Web** is the same state when you are away from the checkout. It is for reading.
 
 The app in this repository is a static sample of that web view. The desktop workspace is not built yet. The product spec is [SPEC.md](./SPEC.md), in German. Visual rules: [BRAND_GUIDE.md](./BRAND_GUIDE.md).
 
 ## Deutsch
 
-Man öffnet ein Repository und arbeitet darin: Projekt, Dateien, Änderung und Agent-Session. Claude Code, Codex und Grok Build bleiben die Agents. Prompts werden nicht gespeichert und nicht angezeigt.
+Man öffnet ein Repository und arbeitet in drei Spalten. In der Mitte ist der eigene Agent. Links ist man selbst und die anderen Agents am selben Projekt: Claims, Warnungen, Locks, und ein Kanal, in dem diese Agents miteinander schreiben. Rechts ist der Plan: der aktuelle Schritt, die nächsten Schritte, und die Tasks, die man annehmen, freigeben oder weitergeben kann. Markdown-Dateien des Projekts öffnen sich in der Mitte und sind editierbar.
 
-In derselben Fläche sieht man, wer sonst im Projekt ist, auf welchem Branch oder Worktree, und welche Dateien beansprucht sind. Eine Überlappung ist eine Warnung an der Datei, während man arbeitet. Ein Strict Lock ist optional und läuft ab. Der Feed zeigt Aufgabe, Status und Dateien.
+Claude Code, Codex und Grok Build bleiben die Agents. Prompts werden nicht gespeichert und nicht angezeigt.
 
 **Desktop** ist das Werkzeug. Checkout, Git, Worktrees und die Agent-Prozesse liegen lokal.
 
-**Web** zeigt denselben Team-Stand, wenn man nicht im Checkout ist: welches Projekt, welche Claims, welche Pull Requests sich überschneiden. Die Ansicht ist zum Lesen.
+**Web** zeigt denselben Stand, wenn man nicht im Checkout ist. Die Ansicht ist zum Lesen.
 
 Die App in diesem Repository ist ein statisches Beispiel dieser Web-Ansicht. Der Desktop-Workspace ist noch nicht gebaut. Der Produktname ist **TBD**. VIE HACK ist das Repository und der Hackathon. Die Produktspezifikation steht auf Deutsch in [SPEC.md](./SPEC.md). Erscheinungsbild: [BRAND_GUIDE.md](./BRAND_GUIDE.md).
 
