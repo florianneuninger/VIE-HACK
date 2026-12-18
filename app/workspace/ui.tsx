@@ -12,16 +12,11 @@ import {
   describeReleaseTask,
   describeSettle,
   describeTakeTask,
-  handoffTask,
-  releaseTask,
-  settleClaim,
-  takeTask,
-  type ActionResult,
   type ConfirmCopy,
   type SettleAction,
 } from "@/src/workspace/actions";
-import { cloneProjects } from "@/src/workspace/sample";
-import type { Agent, ChatItem, Harness, PlanChange, Project, ThemeName } from "@/src/workspace/types";
+import { boardToProject, viewerId, type LiveBoard, type LiveEmployee } from "@/src/workspace/live";
+import type { Harness, Project, ThemeName } from "@/src/workspace/types";
 
 const THEME_STORAGE_KEY = "vie-workspace-theme";
 
@@ -49,10 +44,10 @@ type Pending =
 
 export default function Ui() {
   const [theme, setTheme] = useState<ThemeName>("light");
-  const [projects, setProjects] = useState(cloneProjects);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [token, setToken] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
-  const [undo, setUndo] = useState<{ announcement: string; projects: Project[] } | null>(null);
-  const [statusMessage, setStatusMessage] = useState("");
+  const [statusMessage, setStatusMessage] = useState("Loading projects.");
   const [openId, setOpenId] = useState<string | null>(null);
   const [chatAgentId, setChatAgentId] = useState<string | null>(null);
   const [harness, setHarness] = useState<Harness>("Claude Code");
@@ -67,6 +62,39 @@ export default function Ui() {
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
 
   const project = projects.find((item) => item.id === openId) ?? null;
+
+  async function loadProjects(writeToken: string) {
+    const listResponse = await fetch("/api/control-plane");
+    if (!listResponse.ok) throw new Error("The project list failed.");
+    const list = (await listResponse.json()) as { projects: Array<{ id: string; name: string; people: LiveEmployee[] }> };
+    const next: Project[] = [];
+    for (const item of list.projects) {
+      const response = await fetch(`/api/control-plane?projectId=${encodeURIComponent(item.id)}`);
+      if (!response.ok) throw new Error(`Could not open ${item.name}.`);
+      const board = (await response.json()) as LiveBoard;
+      next.push(boardToProject(board, item.people, viewerId(item.people, board.agents)));
+    }
+    setToken(writeToken);
+    setProjects(next);
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      const session = await fetch("/api/control-plane/session");
+      const payload = (await session.json()) as { token?: string; error?: string };
+      if (!session.ok || !payload.token) throw new Error(payload.error ?? "The control plane did not share a token.");
+      if (cancelled) return;
+      await loadProjects(payload.token);
+      if (!cancelled) setStatusMessage("");
+    }
+    load().catch((error: unknown) => {
+      if (!cancelled) setStatusMessage(error instanceof Error ? error.message : "The control plane failed.");
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     const media = window.matchMedia("(prefers-color-scheme: dark)");
@@ -131,10 +159,6 @@ export default function Ui() {
     });
   }
 
-  function patch(id: string, change: (current: Project) => Project) {
-    setProjects((current) => current.map((item) => (item.id === id ? change(item) : item)));
-  }
-
   function openProject(id: string) {
     const next = projects.find((item) => item.id === id);
     const you = next?.people.find((person) => person.isYou);
@@ -148,23 +172,26 @@ export default function Ui() {
     setDraft("");
   }
 
-  function openDoc(path: string) {
-    if (!project) return;
-    const doc = project.docs.find((item) => item.path === path);
-    setDocPath(path);
-    setDocDraft(doc?.body ?? "");
-    setDocSaved(doc?.body ?? "");
-    setDocMode("preview");
-    setTab("doc");
-  }
-
-  function commit(result: ActionResult) {
-    if (!result.announcement) return;
-    setUndo({ announcement: result.announcement, projects });
-    setProjects((current) => current.map((item) => (item.id === result.project.id ? result.project : item)));
-    setSettledNote(result.announcement);
-    setStatusMessage(result.announcement);
+  async function write(body: Record<string, unknown>, announcement: string) {
+    if (!token) {
+      setStatusMessage("The control plane token is missing.");
+      return;
+    }
+    const response = await fetch("/api/control-plane", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    });
+    const payload = (await response.json()) as { error?: string; body?: string };
+    if (!response.ok) {
+      setStatusMessage(payload.error ?? "The control plane refused that change.");
+      return;
+    }
+    await loadProjects(token);
+    setSettledNote(announcement);
+    setStatusMessage(announcement);
     setPending(null);
+    return payload;
   }
 
   function requestSettle(action: SettleAction, path: string) {
@@ -197,141 +224,111 @@ export default function Ui() {
 
   function confirmPending() {
     if (!project || !pending) return;
+    const task = project.tasks.find((item) => item.id === ("taskId" in pending ? pending.taskId : ""));
     if (pending.kind === "settle") {
-      commit(settleClaim(project, pending.agentId, pending.path, pending.action));
+      void write(
+        { op: "resolve_conflict", action: pending.action, path: pending.path, agentId: pending.agentId, projectId: project.id },
+        pending.copy.confirmLabel,
+      );
       return;
     }
     if (pending.kind === "take-task") {
-      commit(takeTask(project, pending.taskId, pending.agentId));
+      void write(
+        { op: "update_plan", action: "claim", taskId: pending.taskId, agentId: pending.agentId, projectId: project.id },
+        pending.copy.body,
+      );
       return;
     }
     if (pending.kind === "release-task") {
-      commit(releaseTask(project, pending.taskId));
+      const holder = task?.ownerAgentId ?? chatAgentId;
+      if (!holder) return;
+      void write(
+        { op: "update_plan", action: "release", taskId: pending.taskId, agentId: holder, projectId: project.id },
+        pending.copy.body,
+      );
       return;
     }
-    commit(handoffTask(project, pending.taskId, pending.agentId));
-  }
-
-  function undoLast() {
-    if (!undo) return;
-    setProjects(undo.projects);
-    setSettledNote(null);
-    setStatusMessage(`Undid the last change. ${undo.announcement}`);
-    setUndo(null);
+    const holder = task?.ownerAgentId ?? chatAgentId;
+    if (!holder) return;
+    void write(
+      {
+        op: "update_plan",
+        action: "hand",
+        taskId: pending.taskId,
+        agentId: holder,
+        toAgentId: pending.agentId,
+        projectId: project.id,
+      },
+      pending.copy.body,
+    );
   }
 
   function startAgent() {
-    if (!project) return;
-    const you = project.people.find((person) => person.isYou);
-    if (!you) return;
-    const same = you.agents.filter((agent) => agent.harness === harness);
-    const label = same.length === 0 && you.agents.every((agent) => agent.harness !== harness) ? harness : `${harness} ${same.length + 1}`;
-    const id = `${harness.slice(0, 2).toLowerCase()}-${project.id}-${you.agents.length + 1}`;
-    const agent: Agent = {
-      id,
-      harness,
-      label,
-      status: "active",
-      branch: `agent/${harness.toLowerCase().replace(" ", "-")}`,
-      claims: [],
-      subagents: [],
-    };
-    patch(project.id, (current) => ({
-      ...current,
-      people: current.people.map((person) =>
-        person.isYou ? { ...person, agents: [...person.agents, agent] } : person,
-      ),
-    }));
-    setChatAgentId(id);
-    setTab("chat");
+    setStatusMessage("Starting an agent stays on MCP, after a checkout is attached. This window does not launch one.");
   }
 
   function send() {
     if (!project || !chatAgentId || !draft.trim()) return;
-    const text = draft.trim();
-    const task = project.tasks.find((item) => item.id === attachedTaskId);
-    const items: ChatItem[] = [{ type: "user", at: "Just now", text, attachedTaskId: attachedTaskId ?? undefined }];
-    if (task) {
-      items.push({
-        type: "agent",
-        at: "Just now",
-        agentId: chatAgentId,
-        blocks: [
-          { kind: "text", markdown: "Here is the change to the plan. Nothing changes until you apply it." },
-          { kind: "planChange", change: proposalFor(task) },
-        ],
-      });
+    const you = project.people.find((person) => person.isYou);
+    const from = you?.agents[0]?.id;
+    if (!from || from === chatAgentId || you?.agents.some((agent) => agent.id === chatAgentId)) {
+      setStatusMessage("This window stores a message to another agent, not a prompt to your own.");
+      return;
     }
-    patch(project.id, (current) => ({ ...current, chat: [...current.chat, ...items] }));
-    setDraft("");
-    setAttachedTaskId(null);
-  }
-
-  function applyPlan(index: number) {
-    if (!project) return;
-    const message = project.chat[index];
-    if (!message || message.type !== "agent") return;
-    const block = message.blocks.find((item) => item.kind === "planChange");
-    if (!block || block.kind !== "planChange" || block.change.applied) return;
-    setUndo({ announcement: "Applied the plan change.", projects });
-    setStatusMessage("Applied the plan change. The task list now includes that edit.");
-    patch(project.id, (current) => {
-      const currentMessage = current.chat[index];
-      if (!currentMessage || currentMessage.type !== "agent") return current;
-      const currentBlock = currentMessage.blocks.find((item) => item.kind === "planChange");
-      if (!currentBlock || currentBlock.kind !== "planChange" || currentBlock.change.applied) return current;
-      return {
-        ...current,
-        tasks: applyChange(current.tasks, currentBlock.change),
-        chat: current.chat.map((item, itemIndex) =>
-          itemIndex === index && item.type === "agent"
-            ? {
-                ...item,
-                blocks: item.blocks.map((part) =>
-                  part.kind === "planChange" ? { ...part, change: { ...part.change, applied: true } } : part,
-                ),
-              }
-            : item,
-        ),
-      };
+    const text = draft.trim();
+    void write(
+      { op: "message_agent", agentId: from, toAgentId: chatAgentId, body: text, projectId: project.id, files: [] },
+      "Sent.",
+    ).then((result) => {
+      if (!result) return;
+      setDraft("");
+      setAttachedTaskId(null);
     });
   }
 
-  function discardPlan(index: number) {
-    if (!project) return;
-    const message = project.chat[index];
-    if (!message || message.type !== "agent") return;
-    setUndo({ announcement: "Discarded the plan change.", projects });
-    setStatusMessage("Discarded the plan change. The task list is unchanged.");
-    patch(project.id, (current) => ({
-      ...current,
-      chat: current.chat.filter((_, itemIndex) => itemIndex !== index),
-    }));
+  function applyPlan() {
+    setStatusMessage("Plan changes are the take, release, and handoff actions on the right.");
+  }
+
+  function discardPlan() {
+    setStatusMessage("Nothing was changed.");
   }
 
   function editTask(taskId: string) {
-    setAttachedTaskId(taskId);
-    setTab("chat");
-    const task = project?.tasks.find((item) => item.id === taskId);
-    if (task?.id === "T-18") {
-      setDraft(
-        "Split this. A 1k smoke test can start once T-14 and T-19 are done, without waiting for Jonas’s webhook work. Keep the full 10k run for the end.",
-      );
-    }
+    setSelectedTaskId(taskId);
+    setStatusMessage("Edit the task title from an agent. Take, release, and handoff are on this card.");
   }
 
   function saveDoc() {
-    if (!project || !docPath) return;
-    patch(project.id, (current) => ({
-      ...current,
-      docs: current.docs.map((doc) =>
-        doc.path === docPath ? { ...doc, body: docDraft, updatedAt: "Just now", updatedBy: "You" } : doc,
-      ),
-    }));
-    setDocSaved(docDraft);
+    if (!project || !docPath || !chatAgentId) return;
+    void write(
+      { op: "write_markdown", path: docPath, body: docDraft, agentId: chatAgentId, projectId: project.id },
+      `Saved ${docPath}.`,
+    ).then(() => setDocSaved(docDraft));
   }
 
-  const feedback = undo?.announcement ?? statusMessage;
+  async function openDoc(path: string) {
+    if (!project || !token) return;
+    setDocPath(path);
+    setDocMode("preview");
+    setTab("doc");
+    const response = await fetch("/api/control-plane", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      body: JSON.stringify({ op: "read_markdown", path, projectId: project.id }),
+    });
+    const payload = (await response.json()) as { body?: string; error?: string };
+    if (!response.ok) {
+      setDocDraft("");
+      setDocSaved("");
+      setStatusMessage(payload.error ?? "The file could not be read.");
+      return;
+    }
+    setDocDraft(payload.body ?? "");
+    setDocSaved(payload.body ?? "");
+  }
+
+  const feedback = statusMessage;
 
   return (
     <div className={`ws-root ws-sans ${theme === "dark" ? "t-dark" : "t-light"}`}>
@@ -354,16 +351,9 @@ export default function Ui() {
           }}
         >
           <span style={{ flex: "1 1 240px" }}>{feedback}</span>
-          {undo ? (
-            <>
-              <button type="button" onClick={undoLast} style={{ height: 32, borderRadius: 999, border: "1px solid var(--btn)", background: "var(--btn)", color: "var(--on-btn)", padding: "0 14px", fontWeight: 500 }}>
-                Undo
-              </button>
-              <button type="button" onClick={() => setUndo(null)} style={{ height: 32, borderRadius: 999, border: "1px solid var(--border-strong)", background: "var(--panel)", color: "var(--fg)", padding: "0 14px", fontWeight: 500 }}>
-                Dismiss
-              </button>
-            </>
-          ) : null}
+          <button type="button" onClick={() => setStatusMessage("")} style={{ height: 32, borderRadius: 999, border: "1px solid var(--border-strong)", background: "var(--panel)", color: "var(--fg)", padding: "0 14px", fontWeight: 500 }}>
+            Dismiss
+          </button>
         </div>
       ) : (
         <div className="sr-only" role="status" aria-live="polite" />
@@ -440,43 +430,4 @@ export default function Ui() {
       ) : null}
     </div>
   );
-}
-
-function proposalFor(task: Project["tasks"][number]): PlanChange {
-  if (task.id === "T-18") {
-    return {
-      summary: "Plan change · 1 task becomes 2",
-      removed: [task],
-      added: [
-        { id: "T-18", title: "Smoke test, 1k sockets", status: "waiting", needs: ["T-14", "T-19"] },
-        { id: "T-23", title: "Load-test 10k sockets", status: "waiting", needs: ["T-18", "T-12"] },
-      ],
-      note: "The smoke test moves up to run beside T-17 and T-16. T-20 Release 0.9 now waits on T-23, so it moves to stage 5.",
-      applied: false,
-    };
-  }
-  return {
-    summary: `Plan change · split ${task.id}`,
-    removed: [task],
-    added: [
-      { ...task, title: `${task.title} (first half)` },
-      { id: `${task.id}-b`, title: `${task.title} (second half)`, status: "waiting", needs: [task.id], ownerAgentId: task.ownerAgentId },
-    ],
-    note: "Nothing in the plan changes until you apply this.",
-    applied: false,
-  };
-}
-
-function applyChange(tasks: Project["tasks"], change: PlanChange): Project["tasks"] {
-  const removed = new Set(change.removed.map((task) => task.id));
-  const next = tasks.filter((task) => !removed.has(task.id));
-  for (const added of change.added) {
-    const index = next.findIndex((task) => task.id === added.id);
-    if (index >= 0) next[index] = added;
-    else next.push(added);
-  }
-  if (change.added.some((task) => task.id === "T-23")) {
-    return next.map((task) => (task.id === "T-20" ? { ...task, needs: ["T-17", "T-23", "T-16"] } : task));
-  }
-  return next;
 }

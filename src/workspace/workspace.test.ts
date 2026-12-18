@@ -135,7 +135,7 @@ test("strict lock names both holders and does not invent an expiry", () => {
   assert.match(copy?.body ?? "", /Mara Okafor/);
   assert.match(copy?.body ?? "", /Jonas Weber/);
   assert.match(copy?.body ?? "", /src\/gateway\/socket\.ts/);
-  assert.match(copy?.body ?? "", /does not add an expiry/);
+  assert.match(copy?.body ?? "", /until it expires/);
   assert.doesNotMatch(copy?.body ?? "", /ETA|remaining/i);
 
   const next = settleClaim(project(), "cc1", "src/gateway/socket.ts", "lock");

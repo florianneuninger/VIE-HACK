@@ -162,4 +162,4 @@ Dieselben Lese-Operationen liegen unter `GET /api/control-plane`. `POST` ändert
 - [x] `GET` und `POST /api/control-plane` für die Oberfläche
 - [x] Flag für überlappende Pull Requests
 - [x] Markdown im Worktree des Agents lesen und schreiben
-- [ ] Oberfläche an `/api/control-plane` hängen. Die Workspace-UI bleibt getrennt.
+- [x] Oberfläche an `/api/control-plane` hängen.

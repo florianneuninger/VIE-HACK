@@ -31,7 +31,7 @@ export function describeSettle(project: Project, agentId: string, path: string, 
     return {
       title: "Strict lock",
       confirmLabel: "Strict lock",
-      body: `${path} becomes a strict lock for ${you}. ${others} ${verb} released. A strict lock blocks other agents on this file. This sample stores the lock time only. It does not add an expiry. The file is not edited.`,
+      body: `${path} becomes a strict lock for ${you}. ${others} ${verb} released. A strict lock blocks other agents on this file until it expires. The file is not edited.`,
     };
   }
   return {

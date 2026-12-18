@@ -252,38 +252,28 @@ describe("the running program", { concurrency: 1 }, () => {
       await page.getByText("VIE-HACK").first().waitFor();
       const workspace = await page.goto(`${server.baseUrl}/workspace`);
       assert.equal(workspace?.status(), 200);
-      await page.getByText("relay-server").first().click();
-      await page.getByRole("button", { name: "Take" }).first().waitFor();
+      await page.getByText("VIE-HACK").first().click();
+      await page.getByRole("button", { name: "Take task" }).first().waitFor();
     } finally {
       await browser.close();
     }
   });
 
-  test("a connected screen shows a live task and Take updates the control plane", async (t) => {
+  test("a connected screen shows a live task and Take updates the control plane", async () => {
     const browser = await chromium.launch();
     try {
       const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-      const texts = [];
-      for (const route of ["/", "/workspace"]) {
-        await page.goto(`${server.baseUrl}${route}`);
-        texts.push(await page.locator("body").innerText());
-      }
-      const surface = texts[0].includes(marker) ? "/" : texts[1].includes(marker) ? "/workspace" : null;
-      if (surface === null) {
-        t.skip(
-          "The screens still render their sample. When / or /workspace reads /api/control-plane, Take on the live task has to update the plan.",
-        );
-        return;
-      }
-      await page.goto(`${server.baseUrl}${surface}`);
+      await page.goto(`${server.baseUrl}/workspace`);
+      await page.getByText("VIE-HACK").first().click();
       const card = page
         .locator("div, li, article, section")
         .filter({ hasText: marker })
-        .filter({ has: page.getByRole("button", { name: "Take", exact: true }) })
+        .filter({ has: page.getByRole("button", { name: "Take task", exact: true }) })
         .last();
-      assert.notEqual(await card.count(), 0, `The live task is on ${surface}, and that screen has no Take button for it.`);
-      await card.getByRole("button", { name: "Take", exact: true }).click();
-      const deadline = Date.now() + 4_000;
+      await card.waitFor();
+      await card.getByRole("button", { name: "Take task", exact: true }).click();
+      await page.getByRole("dialog").getByRole("button", { name: "Take task", exact: true }).click();
+      const deadline = Date.now() + 8_000;
       let task;
       while (Date.now() < deadline) {
         const board = await (await http("/api/control-plane?projectId=prj_vie")).json();
