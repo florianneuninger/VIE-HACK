@@ -1,0 +1,156 @@
+"use client";
+
+export function Chrome(props: {
+  theme: "light" | "dark";
+  onToggleTheme: () => void;
+  repo?: string;
+  onProjects?: () => void;
+}) {
+  const { theme, onToggleTheme, repo, onProjects } = props;
+
+  return (
+    <header
+      className={`ws-sans t-${theme}`}
+      style={{
+        height: 44,
+        flex: "0 0 auto",
+        boxSizing: "border-box",
+        display: "flex",
+        alignItems: "center",
+        gap: 14,
+        padding: "0 16px",
+        background: "var(--chrome)",
+        borderBottom: "1px solid var(--line)",
+        color: "var(--fg)",
+        fontSize: 13,
+        lineHeight: 1.45,
+      }}
+    >
+      <style>{`.ws-chrome-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}`}</style>
+      <div aria-hidden="true" style={{ display: "flex", gap: 8, marginRight: 6 }}>
+        <span style={dot} />
+        <span style={dot} />
+        <span style={dot} />
+      </div>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 8,
+          fontSize: 13,
+          fontWeight: 600,
+          color: "var(--fg2)",
+          whiteSpace: "nowrap",
+        }}
+      >
+        <span
+          aria-hidden="true"
+          style={{
+            width: 18,
+            height: 18,
+            borderRadius: 3,
+            border: "1.5px dashed var(--fg3)",
+            boxSizing: "border-box",
+            display: "inline-block",
+            flex: "0 0 auto",
+          }}
+        />
+        <span>[Product name]</span>
+      </div>
+      {repo ? (
+        <nav
+          aria-label="Breadcrumb"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            marginLeft: 6,
+            paddingLeft: 16,
+            borderLeft: "1px solid var(--line)",
+            height: 20,
+            minWidth: 0,
+          }}
+        >
+          <button type="button" className="ws-chrome-btn" onClick={() => onProjects?.()} style={crumb}>
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              style={{ flex: "0 0 auto", display: "block" }}
+            >
+              <path d="m14.5 6-6 6 6 6" />
+            </svg>
+            Projects
+          </button>
+          <span aria-hidden="true" style={{ color: "var(--fg3)" }}>
+            /
+          </span>
+          <h1
+            style={{
+              margin: 0,
+              fontSize: 13,
+              fontWeight: 600,
+              color: "var(--fg)",
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+            }}
+          >
+            {repo}
+          </h1>
+        </nav>
+      ) : null}
+      <button
+        type="button"
+        className="ws-chrome-btn"
+        onClick={onToggleTheme}
+        style={{
+          marginLeft: "auto",
+          height: 28,
+          flex: "0 0 auto",
+          borderRadius: 5,
+          border: "1px solid var(--line)",
+          background: "var(--panel)",
+          color: "var(--fg)",
+          padding: "0 8px",
+          fontSize: 12,
+          fontWeight: 500,
+          fontFamily: "inherit",
+          cursor: "pointer",
+        }}
+      >
+        {theme === "light" ? "Dark" : "Light"}
+      </button>
+    </header>
+  );
+}
+
+const dot = {
+  width: 12,
+  height: 12,
+  borderRadius: "50%",
+  background: "var(--dash)",
+  display: "block",
+  opacity: 0.6,
+} as const;
+
+const crumb = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 4,
+  padding: 0,
+  border: 0,
+  background: "transparent",
+  fontFamily: "inherit",
+  fontSize: 13,
+  fontWeight: 500,
+  color: "var(--fg2)",
+  cursor: "pointer",
+  whiteSpace: "nowrap",
+} as const;
