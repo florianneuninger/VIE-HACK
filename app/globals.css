@@ -1,0 +1,68 @@
+@import "tailwindcss";
+
+/*
+  Imploa AI tokens, copied from brand/tailwind-v4-theme.css.
+  --font-sans resolves the next/font variable set in app/layout.tsx.
+  Shadows are off: depth comes from surfaces and 1px lines.
+*/
+@theme {
+  --color-canvas: #f4f4f5;
+  --color-surface: #fff;
+  --color-surface-muted: #eaeaec;
+  --color-ink: #1a1c21;
+  --color-ink-muted: #565b60;
+  --color-ink-subtle: #6a6f74;
+  --color-border: #1a1c211a;
+  --color-border-strong: #1a1c2138;
+  --color-accent: #1a1c21;
+  --color-accent-ink: #fff;
+  --color-inverse: #1a1c21;
+  --color-inverse-ink: #f4f4f5;
+  --color-tile-olive: #3f3d33;
+  --color-tile-sky: #bccbdb;
+  --color-tile-sand: #d6d1c4;
+  --color-tile-petrol: #1e4a55;
+  --color-tile-sage: #c3cdc6;
+  --color-tile-graphite: #2b2d31;
+  --color-tile-mist: #dfe4e3;
+
+  --font-sans: var(--font-instrument-sans), "Instrument Sans", ui-sans-serif,
+    system-ui, sans-serif;
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+
+  --container-site: 1232px;
+
+  --ease-brand: cubic-bezier(0.2, 0, 0, 1);
+
+  --shadow-2xs: 0 0 #0000;
+  --shadow-xs: 0 0 #0000;
+  --shadow-sm: 0 0 #0000;
+  --shadow-md: 0 0 #0000;
+  --shadow-lg: 0 0 #0000;
+  --shadow-xl: 0 0 #0000;
+  --shadow-2xl: 0 0 #0000;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    color-scheme: light;
+    background-color: var(--color-canvas);
+  }
+
+  body {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    font-size: 16px;
+    line-height: 1.55;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+}

@@ -1,0 +1,95 @@
+/* Imploa AI – Brand Tokens (extrahiert aus https://imploa.ai/_next/static/chunks/3qb_7fq9cd27z.css, 18.12.2026) */
+:root {
+  /* Farben – Original-Tokens der Website */
+  --canvas: #f4f4f5;          /* Seitenhintergrund */
+  --surface: #fff;            /* Karten, Inputs */
+  --surface-muted: #eaeaec;   /* dezente Flächen, Hover, Badges */
+  --ink: #1a1c21;             /* Primärtext, Logo, dunkle Flächen */
+  --ink-muted: #565b60;       /* Sekundärtext */
+  --ink-subtle: #6a6f74;      /* Captions, Footer-Kleingedrucktes */
+  --border: #1a1c211a;        /* ink @ ~10 % */
+  --border-strong: #1a1c2138; /* ink @ ~22 % */
+  --accent: var(--ink);       /* Akzent = Ink (monochrom) */
+  --accent-ink: #fff;         /* Text auf Akzent */
+  --inverse: #1a1c21;         /* dunkle Sektion */
+  --inverse-ink: #f4f4f5;     /* Text auf dunkler Sektion */
+
+  /* Kachel-/Akzentfarben (Bento-Tiles, Hero-Pill) */
+  --tile-olive: #3f3d33;
+  --tile-sky: #bccbdb;
+  --tile-sand: #d6d1c4;
+  --tile-petrol: #1e4a55;
+  --tile-sage: #c3cdc6;
+  --tile-graphite: #2b2d31;
+  --tile-mist: #dfe4e3;
+  --tile-ink-light: var(--inverse-ink);
+  --tile-ink-dark: var(--ink);
+
+  /* Typografie */
+  --font-instrument-sans: "Instrument Sans", "Instrument Sans Fallback";
+  --font-sans: var(--font-instrument-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-bold: 700;
+  --fs-hero: 38px;            /* >= 48rem: clamp(2.75rem, 6vw, 5.25rem) */
+  --fs-display: 36px;         /* >= 64rem: 56px */
+  --fs-h2: 28px;              /* >= 64rem: 40px */
+  --fs-h3: 18px;              /* >= 64rem: 20px */
+  --fs-h4: 16px;              /* >= 64rem: 18px */
+  --fs-tile-title: 20px;
+  --fs-body-lg: 16px;         /* >= 64rem: 18px */
+  --fs-body: 16px;
+  --fs-small: 14px;
+  --fs-caption: 12px;
+
+  /* Radien */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+
+  /* Layout */
+  --container-max: 1232px;
+  --gutter: 16px;             /* >= 48rem: 24px */
+  --grid-gap: 12px;           /* >= 48rem: 16px */
+  --card-pad: 24px;           /* >= 48rem: 32px */
+  --section-y: 64px;          /* >= 48rem: 96px, >= 64rem: 128px */
+
+  /* Motion */
+  --motion-hover: .15s;
+  --motion-menu: .2s;
+  --motion-tile: .25s;
+  --motion-slider: .3s;
+  --motion-ease: cubic-bezier(.2, 0, 0, 1);
+}
+
+body {
+  background-color: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: var(--fs-body);
+  font-weight: var(--font-weight-normal);
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Buttons (wie auf imploa.ai) */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  height: 40px; padding-inline: 16px;          /* groß: height 44px; padding-inline 24px */
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-small); font-weight: var(--font-weight-medium);
+  white-space: nowrap; transition: colors var(--motion-hover);
+  border: 1px solid transparent;
+}
+.btn-primary { background: var(--accent); color: var(--accent-ink); }
+.btn-primary:hover { background: color-mix(in oklab, var(--accent) 90%, transparent); }
+.btn-secondary { border-color: var(--border-strong); color: var(--ink); background: transparent; }
+.btn-secondary:hover { border-color: var(--ink-muted); background: var(--surface-muted); }
+.btn-secondary-filled { border-color: var(--border-strong); background: var(--surface); color: var(--ink); }
+.btn-secondary-filled:hover { background: var(--surface-muted); }
+
+/* Karte */
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--card-pad); }
