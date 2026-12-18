@@ -1,4 +1,4 @@
-import { isExpired, overlappingFiles } from "@/src/lib/claims";
+import { claimPathsEqual, isExpired, overlappingFiles } from "@/src/lib/claims";
 import type { ActivityEvent, ActivityKind, FileClaim } from "@/src/types/control-plane";
 import { ControlPlaneError } from "./errors";
 import {
@@ -89,10 +89,14 @@ function replaceClaims(state: PlaneState, claims: FileClaim[]): PlaneState {
   return { ...state, claims };
 }
 
+function holdsFile(files: readonly string[], file: string): boolean {
+  return files.some((item) => claimPathsEqual(item, file));
+}
+
 function dropFile(claims: FileClaim[], claimId: string, file: string): FileClaim[] {
   return claims.flatMap((claim) => {
-    if (claim.id !== claimId || !claim.files.includes(file)) return [claim];
-    const files = claim.files.filter((item) => item !== file);
+    if (claim.id !== claimId || !holdsFile(claim.files, file)) return [claim];
+    const files = claim.files.filter((item) => !claimPathsEqual(item, file));
     if (files.length === 0) return [];
     return [{ ...claim, files }];
   });
@@ -100,7 +104,7 @@ function dropFile(claims: FileClaim[], claimId: string, file: string): FileClaim
 
 function holdersOf(claims: FileClaim[], file: string, agentId?: string): FileClaim[] {
   return claims.filter(
-    (claim) => claim.files.includes(file) && (agentId === undefined || claim.agentId === agentId),
+    (claim) => holdsFile(claim.files, file) && (agentId === undefined || claim.agentId === agentId),
   );
 }
 
@@ -139,13 +143,13 @@ export function announceClaim(
   const accepted: string[] = [];
   const already: string[] = [];
   for (const file of files) {
-    const own = active.some((claim) => claim.agentId === agent.id && claim.files.includes(file));
+    const own = active.some((claim) => claim.agentId === agent.id && holdsFile(claim.files, file));
     if (own) {
       already.push(file);
       continue;
     }
     const lockedByOther = active.some(
-      (claim) => claim.mode === "strict" && claim.agentId !== agent.id && claim.files.includes(file),
+      (claim) => claim.mode === "strict" && claim.agentId !== agent.id && holdsFile(claim.files, file),
     );
     if (lockedByOther) blocked.push(file);
     else accepted.push(file);
@@ -203,7 +207,7 @@ export function announceClaim(
         next.claims.filter((claim) => claim.projectId === input.projectId),
         input.now,
       ),
-    ].filter((file) => accepted.includes(file));
+    ].filter((file) => accepted.some((item) => claimPathsEqual(item, file)));
     if (overlap.length > 0) {
       next = pushEvent(
         next,
@@ -240,7 +244,7 @@ export function resolveConflict(
   const file = cleanRelative(input.path);
   const active = activeClaims(state, input.projectId, input.now);
   const mine = holdersOf(active, file, agent.id);
-  const others = active.filter((claim) => claim.agentId !== agent.id && claim.files.includes(file));
+  const others = active.filter((claim) => claim.agentId !== agent.id && holdsFile(claim.files, file));
   const lockedByOther = others.some((claim) => claim.mode === "strict");
 
   if (input.action === "leave") {
@@ -273,7 +277,8 @@ export function resolveConflict(
       return [{ ...claim, files: claim.files.filter((item) => item !== file) }];
     });
     const stillHolds = claims.some(
-      (claim) => claim.agentId === agent.id && claim.mode === "strict" && claim.files.includes(file) && !isExpired(claim, input.now),
+      (claim) =>
+        claim.agentId === agent.id && claim.mode === "strict" && holdsFile(claim.files, file) && !isExpired(claim, input.now),
     );
     if (!stillHolds) {
       claims = [
@@ -388,6 +393,9 @@ export function updatePlan(
   }
 
   if (input.action === "edit") {
+    if (task.claimedByAgentId !== null && task.claimedByAgentId !== agent.id) {
+      throw new ControlPlaneError("not_owner", `${agent.id} does not hold ${task.id}.`);
+    }
     const title = input.title?.trim() || task.title;
     const needs = input.needs ?? task.needs;
     for (const id of needs) {
@@ -738,24 +746,23 @@ export function cancelDelegation(
 }
 
 export interface AgentStop {
-  pid: number;
+  pid: number | null;
   processStartTicks: number | null;
   worktree: string;
+  branch: string;
 }
 
 function workingStops(state: PlaneState, delegationId: string): AgentStop[] {
   const delegation = state.delegations.find((item) => item.id === delegationId);
   if (!delegation || delegation.status !== "working") return [];
-  const own =
-    delegation.pid === null
-      ? []
-      : [
-          {
-            pid: delegation.pid,
-            processStartTicks: delegation.processStartTicks ?? null,
-            worktree: delegation.worktree,
-          },
-        ];
+  const own = [
+    {
+      pid: delegation.pid,
+      processStartTicks: delegation.processStartTicks ?? null,
+      worktree: delegation.worktree,
+      branch: delegation.branch,
+    },
+  ];
   const nested = state.delegations
     .filter((item) => item.parentAgentId === delegation.childAgentId && item.status === "working")
     .flatMap((item) => workingStops(state, item.id));

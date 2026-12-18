@@ -1,4 +1,4 @@
-import { isExpired, overlappingFiles } from "@/src/lib/claims";
+import { claimPathsEqual, isExpired, overlappingFiles } from "@/src/lib/claims";
 import type { FileClaim } from "@/src/types/control-plane";
 import type { ConflictView, PlaneState, PlaneTask, PlanView } from "./types";
 import { needsMet, projectById } from "./reduce";
@@ -15,7 +15,7 @@ export function planView(tasks: PlaneTask[]): PlanView {
 function holdersFor(claims: FileClaim[], file: string): ConflictView["holders"] {
   const byAgent = new Map<string, ConflictView["holders"][number]>();
   for (const claim of claims) {
-    if (!claim.files.includes(file)) continue;
+    if (!claim.files.some((item) => claimPathsEqual(item, file))) continue;
     const existing = byAgent.get(claim.agentId);
     if (!existing || claim.mode === "strict") {
       byAgent.set(claim.agentId, { agentId: claim.agentId, mode: claim.mode, expiresAt: claim.expiresAt });

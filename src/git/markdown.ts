@@ -1,4 +1,5 @@
-import { lstat, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { open, lstat, mkdir, readFile, realpath } from "node:fs/promises";
+import { constants } from "node:fs";
 import path from "node:path";
 import { ControlPlaneError } from "@/src/control-plane/errors";
 
@@ -22,20 +23,59 @@ export function resolveInside(root: string, relativePath: string): string {
   return full;
 }
 
+function isInside(rootReal: string, candidate: string): boolean {
+  return candidate === rootReal || candidate.startsWith(`${rootReal}${path.sep}`);
+}
+
+async function rejectOutside(rootReal: string, candidate: string): Promise<void> {
+  const resolved = await realpath(candidate);
+  if (!isInside(rootReal, resolved)) {
+    throw new ControlPlaneError("invalid_path", "That path leaves the checkout.");
+  }
+}
+
 export async function readMarkdown(root: string, relativePath: string): Promise<string> {
-  return readFile(resolveInside(root, relativePath), "utf8");
+  const full = resolveInside(root, relativePath);
+  const rootReal = await realpath(root);
+  await rejectOutside(rootReal, full);
+  return readFile(await realpath(full), "utf8");
 }
 
 export async function writeMarkdown(root: string, relativePath: string, body: string): Promise<void> {
   const full = resolveInside(root, relativePath);
-  await mkdir(path.dirname(full), { recursive: true });
   const rootReal = await realpath(root);
-  const parentReal = await realpath(path.dirname(full));
-  if (parentReal !== rootReal && !parentReal.startsWith(`${rootReal}${path.sep}`)) {
-    throw new ControlPlaneError("invalid_path", "That path leaves the checkout.");
+  const parts = path.relative(path.resolve(root), full).split(path.sep).filter((part) => part.length > 0);
+  let current = rootReal;
+  for (let index = 0; index < parts.length - 1; index += 1) {
+    const next = path.join(current, parts[index] ?? "");
+    try {
+      const info = await lstat(next);
+      if (info.isSymbolicLink()) {
+        const target = await realpath(next);
+        if (!isInside(rootReal, target)) {
+          throw new ControlPlaneError("invalid_path", "That path leaves the checkout.");
+        }
+        current = target;
+        continue;
+      }
+      if (!info.isDirectory()) {
+        throw new ControlPlaneError("invalid_path", "That path leaves the checkout.");
+      }
+      current = next;
+    } catch (error) {
+      if (error instanceof ControlPlaneError) throw error;
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== "ENOENT") throw error;
+      await mkdir(next, { recursive: true });
+      current = await realpath(next);
+      if (!isInside(rootReal, current)) {
+        throw new ControlPlaneError("invalid_path", "That path leaves the checkout.");
+      }
+    }
   }
+  const dest = path.join(current, parts[parts.length - 1] ?? "");
   try {
-    const info = await lstat(full);
+    const info = await lstat(dest);
     if (info.isSymbolicLink()) {
       throw new ControlPlaneError("invalid_path", "That path leaves the checkout.");
     }
@@ -44,5 +84,17 @@ export async function writeMarkdown(root: string, relativePath: string, body: st
     const code = (error as NodeJS.ErrnoException).code;
     if (code !== "ENOENT") throw error;
   }
-  await writeFile(full, body, "utf8");
+  let handle;
+  try {
+    handle = await open(dest, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 0o644);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ELOOP") throw new ControlPlaneError("invalid_path", "That path leaves the checkout.");
+    throw error;
+  }
+  try {
+    await handle.writeFile(body, "utf8");
+  } finally {
+    await handle.close();
+  }
 }

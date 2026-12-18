@@ -8,7 +8,7 @@
     "start": "next start --hostname 127.0.0.1",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "node scripts/build-mcp.mjs && node --import ./src/test/register.mjs --experimental-strip-types --test src/control-plane/perform.test.ts src/control-plane/http.test.ts src/git/worktree.test.ts && node --test src/mcp/stdio.test.mjs",
+    "test": "node scripts/build-mcp.mjs && node --import ./src/test/register.mjs --experimental-strip-types --test src/control-plane/perform.test.ts src/control-plane/http.test.ts src/git/worktree.test.ts src/git/markdown.test.ts && node --test src/mcp/stdio.test.mjs",
     "mcp": "node scripts/build-mcp.mjs && node dist/mcp.mjs"
   },
   "dependencies": {

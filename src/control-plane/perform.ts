@@ -36,6 +36,7 @@ import type {
 } from "./types";
 import { CODING_AGENT_KINDS } from "@/src/types/control-plane";
 import { DELEGATION_ROLES, PLAN_ACTIONS, CONFLICT_ACTIONS } from "./types";
+import { claimPathsEqual } from "@/src/lib/claims";
 import { agentBranch, assertGitRepo, changedFiles, createAgentWorktree, removeAgentWorktree } from "@/src/git/worktree";
 import { readMarkdown, writeMarkdown } from "@/src/git/markdown";
 import { worktreesRootFor } from "./paths";
@@ -251,7 +252,7 @@ async function registerAgent(ctx: DispatchContext, body: Record<string, unknown>
   try {
     await updateState(ctx.dataPath, ctx.now, (current) => addAgent(current, agent));
   } catch (error) {
-    await ports.removeWorktree(project.localPath, created.worktreePath).catch(() => undefined);
+    await ports.removeWorktree(project.localPath, created.worktreePath, created.branch).catch(() => undefined);
     throw error;
   }
   const mcpConfigPath = await ports.writeMcpConfig({
@@ -369,7 +370,7 @@ async function delegateTask(ctx: DispatchContext, body: Record<string, unknown>,
     dataPath: ctx.dataPath,
   });
   if (!launch.started) {
-    await ports.removeWorktree(repoPath, created.worktreePath).catch(() => undefined);
+    await ports.removeWorktree(repoPath, created.worktreePath, created.branch).catch(() => undefined);
     const failed = await updateState(ctx.dataPath, ctx.now, (current) =>
       failDelegation(current, { delegationId, now: ctx.now, launchDetail: launch.detail }),
     );
@@ -431,7 +432,7 @@ async function taskCancel(ctx: DispatchContext, body: Record<string, unknown>, p
   for (const stop of step.stops) {
     stopAgentProcess(stop.pid, stop.processStartTicks);
     if (project?.localPath && stop.worktree) {
-      await ports.removeWorktree(project.localPath, stop.worktree).catch(() => undefined);
+      await ports.removeWorktree(project.localPath, stop.worktree, stop.branch).catch(() => undefined);
     }
   }
   return delegationView(step.delegation);
@@ -581,8 +582,7 @@ async function flagOverlap(ctx: DispatchContext, body: Record<string, unknown>, 
       ports.changedFiles(project.localPath, project.defaultBranch, left.branch),
       ports.changedFiles(project.localPath, project.defaultBranch, right.branch),
     ]);
-    const rightSet = new Set(rightFiles);
-    files = leftFiles.filter((file) => rightSet.has(file));
+    files = leftFiles.filter((file) => rightFiles.some((other) => claimPathsEqual(file, other)));
   }
   return updateState(ctx.dataPath, ctx.now, (state) =>
     flagPullRequestOverlap(state, {

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import test from "node:test";
-import { changedFiles, createAgentWorktree } from "./worktree";
+import { changedFiles, createAgentWorktree, removeAgentWorktree } from "./worktree";
 
 const exec = promisify(execFile);
 
@@ -42,6 +42,9 @@ test("each agent gets a branch and worktree, and main stays untouched", async ()
     assert.deepEqual(await changedFiles(repo, "main", created.branch), ["NOTES.md"]);
     const mainReadme = await git(repo, ["status", "--porcelain"]);
     assert.equal(mainReadme, "");
+    await removeAgentWorktree(repo, created.worktreePath, created.branch);
+    await assert.rejects(() => git(repo, ["rev-parse", "--verify", created.branch]));
+    assert.equal(await git(repo, ["rev-parse", "--abbrev-ref", "HEAD"]), "main");
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

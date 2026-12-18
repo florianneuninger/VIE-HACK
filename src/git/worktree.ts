@@ -66,8 +66,14 @@ export async function createAgentWorktree(input: {
   return { branch, worktreePath };
 }
 
-export async function removeAgentWorktree(repoPath: string, worktreePath: string): Promise<void> {
+export async function removeAgentWorktree(repoPath: string, worktreePath: string, branch?: string): Promise<void> {
+  if (branch !== undefined) {
+    if (!branch.startsWith("agent/") || branch === "main" || branch === "master") {
+      throw new ControlPlaneError("default_branch", "Refusing to delete that branch.");
+    }
+  }
   await git(repoPath, ["worktree", "remove", "--force", worktreePath]);
+  if (branch !== undefined) await git(repoPath, ["branch", "-D", branch]);
 }
 
 export async function changedFiles(repoPath: string, baseBranch: string, branch: string): Promise<string[]> {

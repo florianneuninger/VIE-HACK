@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { overlappingFiles } from "@/src/lib/claims";
+import { claimPathsEqual, overlappingFiles } from "@/src/lib/claims";
 import { announceClaim } from "./reduce";
 import type { Ports } from "./perform";
 import { perform } from "./perform";
@@ -224,6 +224,31 @@ test("a file claimed in another project is not an overlap", () => {
   assert.equal(step.state.events.some((event) => event.kind === "overlap_warning"), false);
 });
 
+test("folded claim paths count as the same file", () => {
+  assert.equal(claimPathsEqual("README.md", "readme.md", true), true);
+  assert.equal(claimPathsEqual("README.md", "readme.md", false), false);
+  const stamp = "2026-12-18T15:00:00.000Z";
+  const later = "2026-12-18T19:00:00.000Z";
+  const claim = {
+    id: "clm",
+    agentId: "agt_a",
+    projectId: "prj_a",
+    branch: "agent/claude-code/agt_a",
+    mode: "warning" as const,
+    createdAt: stamp,
+    expiresAt: later,
+  };
+  const overlap = overlappingFiles(
+    [
+      { ...claim, files: ["README.md"] },
+      { ...claim, id: "clm_b", agentId: "agt_b", files: ["readme.md"] },
+    ],
+    stamp,
+    true,
+  );
+  assert.equal(overlap.size, 1);
+});
+
 test("plan claim, hand, and release change the owner", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "vie-plan-"));
   const dataPath = path.join(dir, "state.json");
@@ -240,6 +265,29 @@ test("plan claim, hand, and release change the owner", async () => {
     const plan = await perform({ ...ctx(dataPath), agentId: "agt_codex" }, { op: "read_plan" });
     const current = (plan as { plan: { current: { id: string; claimedByAgentId: string }[] } }).plan.current;
     assert.equal(current.find((task) => task.id === taskId)?.claimedByAgentId, "agt_codex");
+    await assert.rejects(
+      () => perform(ctx(dataPath), { op: "update_plan", action: "edit", taskId, title: "Taken over" }),
+      /does not hold/,
+    );
+    await perform(
+      { ...ctx(dataPath), agentId: "agt_codex" },
+      { op: "update_plan", action: "edit", taskId, title: "Wire the feed" },
+    );
+    const child = await perform(ctx(dataPath), {
+      op: "update_plan",
+      action: "add",
+      title: "Depends on the feed",
+      needs: [taskId],
+    });
+    const childId = (child as { task: { id: string } }).task.id;
+    await assert.rejects(
+      () =>
+        perform(
+          { ...ctx(dataPath), agentId: "agt_codex" },
+          { op: "update_plan", action: "edit", taskId, needs: [childId] },
+        ),
+      /loops/,
+    );
     await perform({ ...ctx(dataPath), agentId: "agt_codex" }, { op: "update_plan", action: "release", taskId });
     const released = await perform(ctx(dataPath), { op: "read_plan" });
     const open = (released as { plan: { next: { id: string }[]; later: { id: string }[] } }).plan;
