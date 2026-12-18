@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Chrome } from "./chrome";
 import { ConfirmDialog } from "./confirm";
 import { ProjectsScreen } from "./projects";
@@ -21,7 +21,25 @@ import {
   type SettleAction,
 } from "@/src/workspace/actions";
 import { cloneProjects } from "@/src/workspace/sample";
-import type { Agent, ChatItem, Harness, PlanChange, Project } from "@/src/workspace/types";
+import type { Agent, ChatItem, Harness, PlanChange, Project, ThemeName } from "@/src/workspace/types";
+
+const THEME_STORAGE_KEY = "vie-workspace-theme";
+
+function readStoredTheme(): ThemeName | null {
+  try {
+    const value = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (value === "light" || value === "dark") return value;
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function themeFromPreference(): ThemeName {
+  const stored = readStoredTheme();
+  if (stored) return stored;
+  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
 
 type Pending =
   | { kind: "settle"; action: SettleAction; path: string; agentId: string; copy: ConfirmCopy }
@@ -30,6 +48,7 @@ type Pending =
   | { kind: "handoff"; taskId: string; agentId: string; copy: ConfirmCopy };
 
 export default function Ui() {
+  const [theme, setTheme] = useState<ThemeName>("light");
   const [projects, setProjects] = useState(cloneProjects);
   const [pending, setPending] = useState<Pending | null>(null);
   const [undo, setUndo] = useState<{ announcement: string; projects: Project[] } | null>(null);
@@ -48,6 +67,29 @@ export default function Ui() {
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
 
   const project = projects.find((item) => item.id === openId) ?? null;
+
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const apply = () => setTheme(themeFromPreference());
+    apply();
+    const onChange = () => {
+      if (!readStoredTheme()) apply();
+    };
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, []);
+
+  function toggleTheme() {
+    setTheme((current) => {
+      const next = current === "light" ? "dark" : "light";
+      try {
+        window.localStorage.setItem(THEME_STORAGE_KEY, next);
+      } catch {
+        /* Private mode or a full disk leaves the choice for this view only. */
+      }
+      return next;
+    });
+  }
 
   function patch(id: string, change: (current: Project) => Project) {
     setProjects((current) => current.map((item) => (item.id === id ? change(item) : item)));
@@ -252,8 +294,8 @@ export default function Ui() {
   const feedback = undo?.announcement ?? statusMessage;
 
   return (
-    <div className="ws-root ws-sans t-light">
-      <Chrome repo={project?.name} onProjects={project ? () => setOpenId(null) : undefined} />
+    <div className={`ws-root ws-sans ${theme === "dark" ? "t-dark" : "t-light"}`}>
+      <Chrome theme={theme} onToggleTheme={toggleTheme} repo={project?.name} onProjects={project ? () => setOpenId(null) : undefined} />
       {feedback ? (
         <div
           role="status"

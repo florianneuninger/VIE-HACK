@@ -4,6 +4,7 @@ import { useState, type CSSProperties } from "react";
 import { allAgents, claimBadge, sharedPaths } from "@/src/workspace/derive";
 import type { Agent, Harness, Person } from "@/src/workspace/types";
 import { Avatar, Badge, Mark, StatusPill, primaryButton, quietButton } from "./bits";
+import { Disclosure } from "./disclosure";
 
 const harnesses: Harness[] = ["Claude Code", "Codex", "Grok Build"];
 
@@ -175,9 +176,15 @@ function StarterForm(props: {
   );
 }
 
+function agentDetailsLabel(claims: number, subagents: number): string {
+  const parts = ["Agent details"];
+  if (claims > 0) parts.push(`${claims} ${claims === 1 ? "claim" : "claims"}`);
+  if (subagents > 0) parts.push(`${subagents} ${subagents === 1 ? "subagent" : "subagents"}`);
+  return parts.join(" · ");
+}
+
 function AgentCard(props: { agent: Agent; inChat: boolean; shared: Set<string>; onSelect: () => void }) {
   const { agent, inChat, shared, onSelect } = props;
-  const [open, setOpen] = useState(false);
   const active = agent.status === "active";
   const ranked = agent.claims.map((claim) => ({ claim, kind: claimBadge(claim.path, claim.kind, shared) }));
   const overlaps = ranked.filter((item) => item.kind === "shared");
@@ -247,12 +254,7 @@ function AgentCard(props: { agent: Agent; inChat: boolean; shared: Set<string>; 
         </ul>
       ) : null}
       {hasDetails ? (
-        <button type="button" aria-expanded={open} onClick={() => setOpen((current) => !current)} style={{ ...quietButton, height: 28, padding: "0 12px", fontSize: 13, alignSelf: "flex-start" }}>
-          {open ? "Hide details" : `Details · ${extras.length} ${extras.length === 1 ? "claim" : "claims"} · ${agent.subagents.length} ${agent.subagents.length === 1 ? "subagent" : "subagents"}`}
-        </button>
-      ) : null}
-      {open ? (
-        <>
+        <Disclosure label={agentDetailsLabel(extras.length, agent.subagents.length)}>
           {extras.length > 0 ? (
             <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 4 }}>
               {extras.map(({ claim, kind }) => (
@@ -261,7 +263,7 @@ function AgentCard(props: { agent: Agent; inChat: boolean; shared: Set<string>; 
             </ul>
           ) : null}
           {agent.subagents.length > 0 ? (
-            <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 4 }}>
+            <ul style={{ listStyle: "none", margin: extras.length > 0 ? "8px 0 0" : 0, padding: 0, display: "flex", flexDirection: "column", gap: 4 }}>
               {agent.subagents.map((subagent) => (
                 <li key={subagent.name} style={{ display: "flex", alignItems: "center", gap: 6, minHeight: 22, fontSize: 12 }}>
                   <span className="ws-mono" style={{ color: "var(--fg)" }}>{subagent.name}</span>
@@ -271,7 +273,7 @@ function AgentCard(props: { agent: Agent; inChat: boolean; shared: Set<string>; 
               ))}
             </ul>
           ) : null}
-        </>
+        </Disclosure>
       ) : null}
     </div>
   );

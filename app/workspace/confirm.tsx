@@ -66,7 +66,7 @@ export function ConfirmDialog(props: {
         position: "fixed",
         inset: 0,
         zIndex: 40,
-        background: "color-mix(in srgb, #1a1c21 40%, transparent)",
+        background: "color-mix(in srgb, #000 55%, transparent)",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -103,11 +103,18 @@ export function ConfirmDialog(props: {
           <button type="button" onClick={() => onCancelRef.current()} style={quietButton}>
             Cancel
           </button>
-          <button type="button" onClick={() => onConfirmRef.current()} style={primaryButton}>
+          <button type="button" onClick={() => onConfirmRef.current()} style={confirmStyle(props.confirmLabel)}>
             {props.confirmLabel}
           </button>
         </div>
       </div>
     </div>
   );
+}
+
+function confirmStyle(label: string) {
+  if (label === "Take claim" || label === "Leave claim" || label === "Strict lock") {
+    return { ...primaryButton, borderRadius: 8 };
+  }
+  return primaryButton;
 }

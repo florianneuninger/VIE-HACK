@@ -1,4 +1,4 @@
-/* Imploa light tokens for the workspace sample. No dark theme, no shadows. */
+/* Imploa light tokens, plus a dark workspace theme. No shadows. */
 .t-light {
   --bg: #f4f4f5;
   --chrome: #f4f4f5;
@@ -52,6 +52,59 @@
   color-scheme: light;
 }
 
+.t-dark {
+  --bg: #14161a;
+  --chrome: #1a1c21;
+  --panel: #22252b;
+  --panel2: #2c3038;
+  --line: #f4f4f524;
+  --line2: #f4f4f51a;
+  --border-strong: #f4f4f55c;
+  --hover: #343841;
+  --dash: #f4f4f566;
+  --fg: #f4f4f5;
+  --fg2: #c8ccd1;
+  --fg3: #b0b5bb;
+  --ink: #f4f4f5;
+  --accent: #f4f4f5;
+  --accent-bg: #343841;
+  --accent-line: #f4f4f552;
+  --btn: #f4f4f5;
+  --on-btn: #1a1c21;
+  --status-active-bg: #1e4a55;
+  --status-active-fg: #f4f4f5;
+  --status-idle-bg: #4a463c;
+  --status-idle-fg: #f4f4f5;
+  --status-done-bg: #3d4a44;
+  --status-done-fg: #f4f4f5;
+  --status-overlap-bg: #4a463c;
+  --status-overlap-fg: #f4f4f5;
+  --ok: #c3cdc6;
+  --ok-fg: #c3cdc6;
+  --ok-ring: transparent;
+  --warn: #f4f4f5;
+  --warn-fg: #f4f4f5;
+  --warn-bg: #3f3a32;
+  --warn-line: #d6d1c480;
+  --lock: #f4f4f5;
+  --on-lock: #1a1c21;
+  --conf: #f4f4f5;
+  --conf-bg: #3c342c;
+  --conf-line: #d6d1c480;
+  --add-fg: #c5d4e3;
+  --remove-fg: #e4d5c2;
+  --a1: #1e4a55;
+  --a1f: #f4f4f5;
+  --a2: #4a463c;
+  --a2f: #f4f4f5;
+  --a3: #3d4a44;
+  --a3f: #f4f4f5;
+  --a4: #3a403f;
+  --a4f: #f4f4f5;
+  --shadow: none;
+  color-scheme: dark;
+}
+
 .ws-root {
   height: 100dvh;
   display: flex;
@@ -77,6 +130,15 @@
 
 .ws-root button:disabled {
   cursor: not-allowed;
+}
+
+.ws-root button:focus-visible,
+.ws-root input:focus-visible,
+.ws-root textarea:focus-visible,
+.ws-root select:focus-visible,
+.ws-root a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .ws-mono {
