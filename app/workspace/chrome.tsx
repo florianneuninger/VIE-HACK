@@ -7,18 +7,22 @@ export function Chrome(props: {
   onProjects?: () => void;
 }) {
   const { theme, onToggleTheme, repo, onProjects } = props;
+  const dark = theme === "dark";
 
   return (
     <header
       className={`ws-sans t-${theme}`}
       style={{
-        height: 44,
+        minHeight: 44,
+        height: "auto",
         flex: "0 0 auto",
         boxSizing: "border-box",
         display: "flex",
         alignItems: "center",
-        gap: 14,
-        padding: "0 16px",
+        flexWrap: "wrap",
+        gap: 10,
+        rowGap: 6,
+        padding: "6px 16px",
         background: "var(--chrome)",
         borderBottom: "1px solid var(--line)",
         color: "var(--fg)",
@@ -38,7 +42,7 @@ export function Chrome(props: {
           alignItems: "center",
           gap: 8,
           fontSize: 13,
-          fontWeight: 600,
+          fontWeight: 500,
           color: "var(--fg2)",
           whiteSpace: "nowrap",
         }}
@@ -95,7 +99,7 @@ export function Chrome(props: {
             style={{
               margin: 0,
               fontSize: 13,
-              fontWeight: 600,
+              fontWeight: 500,
               color: "var(--fg)",
               whiteSpace: "nowrap",
               overflow: "hidden",
@@ -106,27 +110,34 @@ export function Chrome(props: {
           </h1>
         </nav>
       ) : null}
-      <button
-        type="button"
-        className="ws-chrome-btn"
-        onClick={onToggleTheme}
-        style={{
-          marginLeft: "auto",
-          height: 28,
-          flex: "0 0 auto",
-          borderRadius: 5,
-          border: "1px solid var(--line)",
-          background: "var(--panel)",
-          color: "var(--fg)",
-          padding: "0 8px",
-          fontSize: 12,
-          fontWeight: 500,
-          fontFamily: "inherit",
-          cursor: "pointer",
-        }}
-      >
-        {theme === "light" ? "Dark" : "Light"}
-      </button>
+      <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 10, flex: "0 0 auto", maxWidth: "100%" }}>
+        <p style={{ margin: 0, fontSize: 12, lineHeight: 1.4, color: "var(--fg3)" }}>Sample data · not connected</p>
+        <button
+          type="button"
+          className="ws-chrome-btn"
+          aria-pressed={dark}
+          aria-label={dark ? "Dark theme on. Switch to light theme." : "Light theme on. Switch to dark theme."}
+          onClick={onToggleTheme}
+          style={{
+            height: 32,
+            minWidth: 32,
+            minHeight: 32,
+            boxSizing: "border-box",
+            flex: "0 0 auto",
+            borderRadius: 8,
+            border: "1px solid var(--border-strong, var(--line))",
+            background: "var(--panel)",
+            color: "var(--fg)",
+            padding: "0 12px",
+            fontSize: 13,
+            fontWeight: 500,
+            fontFamily: "inherit",
+            cursor: "pointer",
+          }}
+        >
+          {dark ? "Dark" : "Light"}
+        </button>
+      </div>
     </header>
   );
 }

@@ -1,17 +1,12 @@
 "use client";
 
-import type { CSSProperties, ReactNode } from "react";
-import { Badge, Mark, Avatar, primaryButton, quietButton } from "./bits";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import type { SettleAction } from "@/src/workspace/actions";
+import { diffStat, isRoutineActivity, openQuestions, overlapsForAgent, pendingApprovals, type FileOverlap } from "@/src/workspace/attention";
 import { claimBadge, findAgent, sharedPaths, stages, statusWord } from "@/src/workspace/derive";
-import type { Agent, ChatItem, PlanChange, Project, Task, TaskStatus } from "@/src/workspace/types";
-
-type Conflict = {
-  path: string;
-  youSince: string;
-  otherName: string;
-  otherHarness: string;
-  otherSince: string;
-};
+import type { ActivityRow, Agent, ChatItem, PlanChange, Project, Task, TaskStatus } from "@/src/workspace/types";
+import { Avatar, Badge, Mark, primaryButton, quietButton, StatusPill } from "./bits";
+import { Disclosure } from "./disclosure";
 
 const codeStyle: CSSProperties = {
   fontSize: 12,
@@ -29,7 +24,7 @@ const idStyle: CSSProperties = {
   boxSizing: "border-box",
   padding: "0 5px",
   fontSize: 10.5,
-  fontWeight: 600,
+  fontWeight: 500,
   color: "var(--fg2)",
   border: "1px solid var(--line)",
   borderRadius: 3,
@@ -54,8 +49,8 @@ function changedLineCount(saved: string, draft: string): number {
 }
 
 function statusColor(status: TaskStatus): string {
-  if (status === "done") return "var(--ok)";
-  if (status === "in_progress") return "var(--accent)";
+  if (status === "done") return "var(--status-done-fg)";
+  if (status === "in_progress") return "var(--status-active-fg)";
   return "var(--fg3)";
 }
 
@@ -71,7 +66,7 @@ function inlineNodes(text: string, key: string): ReactNode[] {
     }
     if (part.startsWith("**") && part.endsWith("**") && part.length >= 4) {
       return (
-        <strong key={id} style={{ color: "var(--fg)", fontWeight: 600 }}>
+        <strong key={id} style={{ color: "var(--fg)", fontWeight: 500 }}>
           {part.slice(2, -2)}
         </strong>
       );
@@ -93,9 +88,9 @@ function Markdown({ text, variant }: { text: string; variant: "chat" | "doc" }) 
         if (heading && doc) {
           const h1 = heading[1].length === 1;
           return h1 ? (
-            <h2 key={key} style={{ margin: "0 0 10px", fontSize: 26, lineHeight: "32px", fontWeight: 600, letterSpacing: "-0.015em", color: "var(--fg)" }}>{inlineNodes(heading[2], key)}</h2>
+            <h2 key={key} style={{ margin: "0 0 10px", fontSize: 26, lineHeight: "32px", fontWeight: 500, letterSpacing: "-0.015em", color: "var(--fg)" }}>{inlineNodes(heading[2], key)}</h2>
           ) : (
-            <h3 key={key} style={{ margin: "28px 0 10px", paddingBottom: 8, borderBottom: "1px solid var(--line2)", fontSize: 17, lineHeight: "24px", fontWeight: 600, color: "var(--fg)" }}>{inlineNodes(heading[2], key)}</h3>
+            <h3 key={key} style={{ margin: "28px 0 10px", paddingBottom: 8, borderBottom: "1px solid var(--line2)", fontSize: 17, lineHeight: "24px", fontWeight: 500, color: "var(--fg)" }}>{inlineNodes(heading[2], key)}</h3>
           );
         }
         const numbered = lines.every((line) => /^\d+\.\s+/.test(line));
@@ -103,13 +98,13 @@ function Markdown({ text, variant }: { text: string; variant: "chat" | "doc" }) 
         if (numbered || bullets) {
           const List = numbered ? "ol" : "ul";
           return (
-            <List key={key} style={{ margin: bullets ? "10px 0 0" : 0, paddingLeft: bullets ? 22 : 20, fontSize: size, lineHeight: bullets ? 1.8 : 1.7, color }}>
+            <List key={key} style={{ margin: doc ? "8px 0 14px" : 0, paddingLeft: bullets ? 22 : 20, listStyleType: bullets ? "disc" : "decimal", fontSize: size, lineHeight: bullets ? 1.8 : 1.7, color }}>
               {lines.map((line, lineIndex) => <li key={`${key}-${lineIndex}`}>{inlineNodes(line.replace(numbered ? /^\d+\.\s+/ : /^[-*]\s+/, ""), `${key}-${lineIndex}`)}</li>)}
             </List>
           );
         }
         return (
-          <p key={key} style={{ margin: 0, fontSize: size, lineHeight: 1.55, color }}>
+          <p key={key} style={{ margin: doc ? "0 0 12px" : 0, fontSize: size, lineHeight: 1.55, color }}>
             {lines.map((line, lineIndex) => <span key={`${key}-${lineIndex}`}>{lineIndex > 0 ? <br /> : null}{inlineNodes(line, `${key}-${lineIndex}`)}</span>)}
           </p>
         );
@@ -131,8 +126,8 @@ function Meta({ meta }: { meta: string }) {
   return (
     <span style={{ marginLeft: "auto", fontSize: 11.5, color: "var(--fg3)", whiteSpace: "nowrap" }}>
       {parts.map((part, index) => {
-        if (/^\+\d+$/.test(part)) return <span key={index} style={{ color: "var(--ok-fg)" }}>{part}</span>;
-        if (/^(−|-)\d+$/.test(part)) return <span key={index} style={{ color: "var(--conf)" }}>{part.replace("-", "−")}</span>;
+        if (/^\+\d+$/.test(part)) return <span key={index} style={{ color: "var(--add-fg)" }}>{part}</span>;
+        if (/^(−|-)\d+$/.test(part)) return <span key={index} style={{ color: "var(--remove-fg)" }}>{part.replace("-", "−")}</span>;
         return <span key={index}>{part}</span>;
       })}
     </span>
@@ -154,53 +149,42 @@ function CloseTab({ label, onClose }: { label: string; onClose: () => void }) {
 function EmptyChat({ title, body }: { title: string; body: string }) {
   return (
     <div style={{ border: "1px dashed var(--dash)", borderRadius: 8, padding: "44px 24px", display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", gap: 8, background: "var(--panel2)" }}>
-      <h3 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>{title}</h3>
+      <h3 style={{ margin: 0, fontSize: 15, fontWeight: 500 }}>{title}</h3>
       <p style={{ margin: 0, maxWidth: 420, fontSize: 13, lineHeight: 1.5, color: "var(--fg2)" }}>{body}</p>
     </div>
   );
 }
 
-function knownHarness(value: string | undefined) {
-  if (value === "Claude Code" || value === "Codex" || value === "Grok Build") return value;
-  return undefined;
-}
-
-function ConflictCard({ conflict, label, harness, onSettle }: { conflict: Conflict; label: string; harness?: "Claude Code" | "Codex" | "Grok Build"; onSettle: (action: "take" | "leave" | "lock") => void }) {
-  const otherMark = knownHarness(conflict.otherHarness);
-  const actions: { action: "take" | "leave" | "lock"; title: string; help: string; primary?: boolean }[] = [
-    { action: "take", title: "Take it", help: `${conflict.otherName}'s claim is released. ${label} keeps the file.` },
-    { action: "leave", title: "Leave it", help: "Your claim is released. The file stays with the other agent." },
-    { action: "lock", title: "Lock it", help: "Your agent keeps it under a strict lock. The other claim is released.", primary: true },
+function ConflictCard({ overlap, onSettle }: { overlap: FileOverlap; onSettle: (action: SettleAction, path: string) => void }) {
+  const actions: { action: SettleAction; title: string; help: string }[] = [
+    { action: "take", title: "Take claim", help: "This agent keeps the file. The other claim is released. Nothing is edited yet." },
+    { action: "leave", title: "Leave claim", help: "This agent's claim is released. The file stays with the other agent." },
+    { action: "lock", title: "Strict lock", help: "This agent keeps a strict lock. The other claim is released." },
   ];
   return (
-    <section style={{ border: "1px solid var(--conf-line)", background: "var(--conf-bg)", borderRadius: 8, padding: "14px 16px 16px", display: "flex", flexDirection: "column", gap: 12 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--conf)", fontSize: 12, fontWeight: 600 }}>
-        Shared file · waiting for you to settle it
+    <section style={{ border: "1px solid var(--conf-line)", background: "var(--conf-bg)", borderRadius: 12, padding: "14px 16px 16px", display: "flex", flexDirection: "column", gap: 12 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <StatusPill tone="overlap">Overlap</StatusPill>
+        <span style={{ fontSize: 13, color: "var(--fg)" }}>Waiting for a decision. A warning does not block. A strict lock does.</span>
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-        <h3 className="ws-mono" style={{ margin: 0, fontSize: 15, fontWeight: 600, color: "var(--fg)" }}>{conflict.path}</h3>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 18px" }}>
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 12.5 }}>
-            {harness ? <Mark harness={harness} size={20} /> : null}
-            <span style={{ fontWeight: 600 }}>Your {label}</span>
-            <span style={{ color: "var(--warn-fg)" }}>warning since {conflict.youSince}</span>
-          </span>
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 12.5 }}>
-            {otherMark ? <Mark harness={otherMark} size={20} /> : null}
-            <span style={{ fontWeight: 600 }}>{conflict.otherName}&apos;s {conflict.otherHarness}</span>
-            <span style={{ color: "var(--warn-fg)" }}>warning since {conflict.otherSince}</span>
-          </span>
-        </div>
+        <h3 className="ws-mono" style={{ margin: 0, fontSize: 15, fontWeight: 500, color: "var(--fg)" }}>{overlap.path}</h3>
+        <HolderLine holder={overlap.you} />
+        {overlap.others.map((holder) => (
+          <HolderLine key={holder.agentId} holder={holder} />
+        ))}
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 8 }}>
         {actions.map((item) => (
           <button
             key={item.action}
             type="button"
-            onClick={() => onSettle(item.action)}
+            onClick={() => onSettle(item.action, overlap.path)}
             style={{
-              ...(item.primary ? primaryButton : quietButton),
+              ...quietButton,
               height: "auto",
+              minHeight: 32,
+              borderRadius: 8,
               padding: "10px 12px",
               display: "flex",
               flexDirection: "column",
@@ -208,11 +192,10 @@ function ConflictCard({ conflict, label, harness, onSettle }: { conflict: Confli
               gap: 3,
               textAlign: "left",
               whiteSpace: "normal",
-              boxShadow: item.primary ? undefined : "var(--shadow)",
             }}
           >
-            <span style={{ fontSize: 13, fontWeight: 600 }}>{item.title}</span>
-            <span style={{ fontSize: 12, lineHeight: 1.4, fontWeight: 400, color: item.primary ? "var(--on-btn)" : "var(--fg2)" }}>{item.help}</span>
+            <span style={{ fontSize: 14, fontWeight: 500 }}>{item.title}</span>
+            <span style={{ fontSize: 12, lineHeight: 1.4, fontWeight: 400, color: "var(--fg2)" }}>{item.help}</span>
           </button>
         ))}
       </div>
@@ -220,51 +203,69 @@ function ConflictCard({ conflict, label, harness, onSettle }: { conflict: Confli
   );
 }
 
+function HolderLine({ holder }: { holder: FileOverlap["you"] }) {
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 7, flexWrap: "wrap", fontSize: 13 }}>
+      <Mark harness={holder.harness} size={20} />
+      <span style={{ fontWeight: 500 }}>{holder.isYou ? "You" : holder.person} · {holder.label}</span>
+      <StatusPill tone={holder.kind === "lock" ? "done" : "idle"}>{holder.kind === "lock" ? "Strict lock" : "Warning"}</StatusPill>
+      <span style={{ color: "var(--fg2)" }}>since {holder.since} · {holder.branch}</span>
+    </span>
+  );
+}
+
 function WorkStrip({ project, agent }: { project: Project; agent: Agent }) {
   const task = project.tasks.find((item) => item.id === agent.taskId);
   const shared = sharedPaths(project);
-  const through = agent.claims.filter((claim) => claim.viaSubagent);
+  const ranked = agent.claims.map((claim) => ({ claim, kind: claimBadge(claim.path, claim.kind, shared) }));
+  const overlap = ranked.filter((item) => item.kind === "shared");
+  const rest = ranked.filter((item) => item.kind !== "shared");
+  const taskTone = task?.status === "done" ? "done" : task?.status === "in_progress" ? "active" : "idle";
+  const claimsLabel = `Claims details · ${rest.length} ${rest.length === 1 ? "claim" : "claims"}`;
   return (
-    <section aria-label="Current task and files" style={{ border: "1px solid var(--line)", borderRadius: 8, background: "var(--panel)", boxShadow: "var(--shadow)" }}>
+    <section aria-label="Current task and files" style={{ border: "1px solid var(--line)", borderRadius: 12, background: "var(--panel)" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", padding: "10px 14px" }}>
         {task ? (
           <>
-            <span style={{ fontSize: 11, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--fg3)" }}>Task</span>
+            <span style={{ fontSize: 12, fontWeight: 500, letterSpacing: "0.04em", textTransform: "uppercase", color: "var(--fg3)" }}>Task</span>
             <IdChip id={task.id} />
-            <span style={{ fontSize: 14, fontWeight: 600 }}>{task.title}</span>
-            {task.status === "in_progress" ? (
-              <span style={{ display: "inline-flex", alignItems: "center", height: 20, padding: "0 7px", borderRadius: 4, background: "var(--accent-bg)", color: "var(--accent)", fontSize: 11.5, fontWeight: 600 }}>
-                In progress
-              </span>
-            ) : null}
+            <span style={{ fontSize: 14, fontWeight: 500 }}>{task.title}</span>
+            <StatusPill tone={taskTone}>{statusWord(task.status)}</StatusPill>
           </>
-        ) : null}
-        <span className="ws-mono" style={{ marginLeft: task ? "auto" : undefined, display: "inline-flex", alignItems: "center", gap: 5, color: "var(--fg2)", fontSize: 11.5 }}>
+        ) : (
+          <span style={{ fontSize: 13, color: "var(--fg2)" }}>No task</span>
+        )}
+        <span className="ws-mono" style={{ marginLeft: task ? "auto" : undefined, display: "inline-flex", alignItems: "center", gap: 5, color: "var(--fg2)", fontSize: 12 }}>
           {agent.branch}
         </span>
       </div>
       {agent.claims.length > 0 ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "8px 14px 10px", borderTop: "1px solid var(--line2)" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-            <span style={{ marginRight: 4, fontSize: 11, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--fg3)" }}>Files</span>
-            {agent.claims.map((claim) => {
-              const kind = claimBadge(claim.path, claim.kind, shared);
-              return (
-                <span key={`${claim.path}-${claim.since}`} style={{ display: "inline-flex", alignItems: "center", gap: 6, height: 26, boxSizing: "border-box", padding: "0 3px 0 8px", border: `1px solid ${kind === "shared" ? "var(--conf-line)" : "var(--line)"}`, borderRadius: 4, background: kind === "shared" ? "var(--conf-bg)" : "var(--panel)" }}>
-                  <span className="ws-mono" style={{ fontSize: 11.5 }}>{baseName(claim.path)}</span>
-                  <Badge kind={kind} />
-                </span>
-              );
-            })}
-          </div>
-          {through.map((claim) => (
-            <div key={claim.path} style={{ fontSize: 11.5, color: "var(--fg3)" }}>
-              test file claimed through {claim.viaSubagent}
-            </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "8px 14px 12px", borderTop: "1px solid var(--line2)" }}>
+          {overlap.map(({ claim, kind }) => (
+            <ClaimChip key={`${claim.path}-${claim.since}`} path={claim.path} kind={kind} via={claim.viaSubagent} />
           ))}
+          {rest.length > 0 ? (
+            <Disclosure label={claimsLabel}>
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                {rest.map(({ claim, kind }) => (
+                  <ClaimChip key={`${claim.path}-${claim.since}`} path={claim.path} kind={kind} via={claim.viaSubagent} />
+                ))}
+              </div>
+            </Disclosure>
+          ) : null}
         </div>
       ) : null}
     </section>
+  );
+}
+
+function ClaimChip({ path, kind, via }: { path: string; kind: ReturnType<typeof claimBadge>; via?: string }) {
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 6, minHeight: 28, boxSizing: "border-box", padding: "2px 8px", border: "1px solid var(--line)", borderRadius: 999, background: "var(--panel)", maxWidth: "100%" }}>
+      <span className="ws-mono" style={{ fontSize: 12, overflow: "hidden", textOverflow: "ellipsis" }}>{path}</span>
+      <Badge kind={kind} />
+      {via ? <span style={{ fontSize: 12, color: "var(--fg3)" }}>via {via}</span> : null}
+    </span>
   );
 }
 
@@ -275,14 +276,14 @@ function PlanChangeCard({ change, index, onApplyPlan, onDiscardPlan }: { change:
     ...change.added.map((task) => ({ sign: "+" as const, task, struck: false })),
   ];
   return (
-    <div style={{ border: "1px solid var(--line)", borderRadius: 6, background: "var(--panel)", boxShadow: "var(--shadow)", overflow: "hidden" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "9px 12px", background: "var(--panel2)", fontSize: 12, fontWeight: 600 }}>
+    <div style={{ border: "1px solid var(--line)", borderRadius: 6, background: "var(--panel)", boxShadow: "none", overflow: "hidden" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "9px 12px", background: "var(--panel2)", fontSize: 12, fontWeight: 500 }}>
         <span>{heading}</span>
         <span style={{ marginLeft: "auto", fontWeight: 500, color: "var(--fg3)" }}>{change.applied ? "Applied" : "Not applied yet"}</span>
       </div>
       {rows.map((row) => (
         <div key={`${row.sign}-${row.task.id}-${row.task.title}`} style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", padding: "8px 12px", borderTop: "1px solid var(--line2)", fontSize: 12.5, background: row.struck ? "var(--panel2)" : "transparent" }}>
-          <span style={{ width: 10, fontWeight: 600, color: row.sign === "−" ? "var(--conf)" : "var(--ok-fg)" }}>{row.sign}</span>
+          <span style={{ width: 10, fontWeight: 500, color: row.sign === "−" ? "var(--conf)" : "var(--ok-fg)" }}>{row.sign}</span>
           <IdChip id={row.task.id} />
           <span style={{ color: row.struck ? "var(--fg3)" : "var(--fg)", fontWeight: 500, textDecoration: row.struck ? "line-through" : "none" }}>{row.task.title}</span>
           {row.task.needs.length > 0 ? (
@@ -304,7 +305,61 @@ function PlanChangeCard({ change, index, onApplyPlan, onDiscardPlan }: { change:
   );
 }
 
-function ChatEntry({ item, index, project, onApplyPlan, onDiscardPlan }: { item: ChatItem; index: number; project: Project; onApplyPlan: (index: number) => void; onDiscardPlan: (index: number) => void }) {
+function visibleBlocks(item: ChatItem) {
+  if (item.type !== "agent") return [];
+  return item.blocks.filter((block) => {
+    if (block.kind === "conflict") return false;
+    if (block.kind === "planChange" && !block.change.applied) return false;
+    return true;
+  });
+}
+
+function ActivityList({ rows, showRoutine }: { rows: ActivityRow[]; showRoutine: boolean }) {
+  const [openDiff, setOpenDiff] = useState<string | null>(null);
+  const visible = showRoutine ? rows : rows.filter((row) => !isRoutineActivity(row.icon));
+  const hidden = rows.length - visible.length;
+  return (
+    <div aria-label="Agent activity" style={{ border: "1px solid var(--line2)", borderRadius: 8, background: "var(--panel2)" }}>
+      {hidden > 0 ? (
+        <div style={{ padding: "6px 10px", fontSize: 12, color: "var(--fg2)" }}>
+          {hidden} routine {hidden === 1 ? "update" : "updates"} hidden
+        </div>
+      ) : null}
+      {visible.map((row, rowIndex) => {
+        const stat = diffStat(row.meta);
+        const key = `${row.icon}-${row.text}-${rowIndex}`;
+        const open = openDiff === key;
+        return (
+          <div key={key} style={{ display: "flex", flexDirection: "column", gap: 4, padding: "6px 10px", borderTop: rowIndex === 0 && hidden === 0 ? 0 : "1px solid var(--line2)", fontSize: 12, color: "var(--fg2)" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <span className="ws-mono" style={{ width: 68, flex: "0 0 auto", fontSize: 11, color: "var(--fg3)" }}>{row.icon}</span>
+              <span style={{ minWidth: 0 }}>{row.text}</span>
+              {stat ? (
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  onClick={() => setOpenDiff(open ? null : key)}
+                  style={{ ...quietButton, marginLeft: "auto", height: 26, padding: "0 10px", fontSize: 12 }}
+                >
+                  {open ? "Hide changes" : `Changes +${stat.added} −${stat.removed}`}
+                </button>
+              ) : (
+                <Meta meta={row.meta} />
+              )}
+            </div>
+            {open && stat ? (
+              <p style={{ margin: 0, fontSize: 12, lineHeight: 1.45, color: "var(--fg2)" }}>
+                Recorded line changes +{stat.added} −{stat.removed}. This sample has no patch to open.
+              </p>
+            ) : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function ChatEntry({ item, index, project, showRoutine, onApplyPlan, onDiscardPlan }: { item: ChatItem; index: number; project: Project; showRoutine: boolean; onApplyPlan: (index: number) => void; onDiscardPlan: (index: number) => void }) {
   if (item.type === "system") {
     const text = item.text.includes(item.at) ? item.text : `${item.text} · ${item.at}`;
     return (
@@ -332,38 +387,24 @@ function ChatEntry({ item, index, project, onApplyPlan, onDiscardPlan }: { item:
       </div>
     );
   }
+  const blocks = visibleBlocks(item);
+  if (blocks.length === 0) return null;
   const found = findAgent(project, item.agentId);
   return (
     <div style={{ display: "flex", gap: 10 }}>
       {found ? <Mark harness={found.agent.harness} size={24} /> : <span style={{ width: 24, flex: "0 0 auto" }} />}
       <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 7 }}>
-        <div style={{ fontSize: 12.5, lineHeight: "24px" }}>
-          <span style={{ fontWeight: 600 }}>{found?.agent.label ?? item.agentId}</span>
+        <div style={{ fontSize: 13, lineHeight: "24px" }}>
+          <span style={{ fontWeight: 500 }}>{found?.agent.label ?? item.agentId}</span>
           <span style={{ color: "var(--fg3)" }}> · {item.at}</span>
         </div>
-        {item.blocks.map((block, blockIndex) => {
+        {blocks.map((block, blockIndex) => {
           if (block.kind === "text") return <Markdown key={blockIndex} text={block.markdown} variant="chat" />;
-          if (block.kind === "conflict") {
-            return (
-              <div key={blockIndex} style={{ padding: "9px 12px", border: "1px solid var(--conf-line)", background: "var(--conf-bg)", borderRadius: 5, color: "var(--fg)" }}>
-                <Markdown text={block.text} variant="chat" />
-              </div>
-            );
-          }
           if (block.kind === "planChange") {
             return <PlanChangeCard key={blockIndex} change={block.change} index={index} onApplyPlan={onApplyPlan} onDiscardPlan={onDiscardPlan} />;
           }
-          return (
-            <div key={blockIndex} aria-label="Agent activity" style={{ border: "1px solid var(--line2)", borderRadius: 5, background: "var(--panel2)" }}>
-              {block.rows.map((row, rowIndex) => (
-                <div key={rowIndex} style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 10px", borderTop: rowIndex === 0 ? 0 : "1px solid var(--line2)", fontSize: 12, color: "var(--fg2)" }}>
-                  <span className="ws-mono" style={{ width: 68, flex: "0 0 auto", fontSize: 11, color: "var(--fg3)" }}>{row.icon}</span>
-                  <span style={{ minWidth: 0 }}>{row.text}</span>
-                  <Meta meta={row.meta} />
-                </div>
-              ))}
-            </div>
-          );
+          if (block.kind !== "activity") return null;
+          return <ActivityList key={blockIndex} rows={block.rows} showRoutine={showRoutine} />;
         })}
       </div>
     </div>
@@ -378,7 +419,7 @@ function Composer({ project, chatAgentId, draft, attachedTaskId, onDraft, onSend
   const label = current?.agent.label;
   const attached = attachedTaskId ? project.tasks.find((task) => task.id === attachedTaskId) : undefined;
   return (
-    <div style={{ marginTop: "auto", border: "1px solid var(--line)", borderRadius: 8, background: "var(--panel)", boxShadow: "var(--shadow)", padding: "10px 12px", display: "flex", flexDirection: "column", gap: 8 }}>
+    <div style={{ marginTop: "auto", border: "1px solid var(--line)", borderRadius: 16, background: "var(--panel)", padding: "10px 12px", display: "flex", flexDirection: "column", gap: 8 }}>
       {attached ? (
         <span style={{ alignSelf: "flex-start", display: "inline-flex", alignItems: "center", gap: 6, minHeight: 24, padding: "2px 6px", border: "1px solid var(--accent-line)", borderRadius: 4, background: "var(--accent-bg)", fontSize: 12 }}>
           <IdChip id={attached.id} />
@@ -389,14 +430,19 @@ function Composer({ project, chatAgentId, draft, attachedTaskId, onDraft, onSend
         aria-label={label ? `Message ${label}` : "Message"}
         placeholder={label ? `Message ${label}. Ask it about its work, or to change a task.` : "Message. Ask it about its work, or to change a task."}
         value={draft}
-        rows={3}
+        rows={2}
         onChange={(event) => onDraft(event.target.value)}
         style={{ width: "100%", boxSizing: "border-box", border: 0, resize: "none", background: "transparent", fontSize: 13.5, lineHeight: 1.5, color: "var(--fg)", padding: 0 }}
       />
       <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+        {current ? (
+          <span className="ws-mono" style={{ fontSize: 12, color: "var(--fg3)" }}>
+            Branch {current.agent.branch}
+          </span>
+        ) : null}
         <span style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 6 }}>
           <label htmlFor="ws-chat-agent" style={{ fontSize: 12, color: "var(--fg3)" }}>To</label>
-          <select id="ws-chat-agent" value={chatAgentId ?? ""} onChange={(event) => onChatAgent(event.target.value)} style={{ height: 28, border: "1px solid var(--line)", borderRadius: 4, background: "var(--panel)", color: "var(--fg)", fontSize: 12.5, padding: "0 6px" }}>
+          <select id="ws-chat-agent" value={chatAgentId ?? ""} onChange={(event) => onChatAgent(event.target.value)} style={{ height: 32, border: "1px solid var(--border-strong)", borderRadius: 999, background: "var(--panel)", color: "var(--fg)", fontSize: 13, padding: "0 10px" }}>
             {chatAgentId ? null : <option value="">Choose an agent</option>}
             {options.map((agent) => (
               <option key={agent.id} value={agent.id}>{agent.label}</option>
@@ -417,12 +463,17 @@ function DocView({ project, docPath, docMode, docDraft, docDirty, onDocMode, onD
   const name = baseName(path);
   const changed = doc ? changedLineCount(doc.body, docDraft) : changedLineCount("", docDraft);
   const lines = docDraft.length === 0 ? [""] : docDraft.split("\n");
-  const modeStyle = (pressed: boolean): CSSProperties => ({ height: 26, boxSizing: "border-box", padding: "0 10px", borderRadius: 4, border: pressed ? "1px solid var(--line)" : "1px solid transparent", background: pressed ? "var(--panel)" : "transparent", color: pressed ? "var(--fg)" : "var(--fg2)", fontWeight: pressed ? 600 : 500, fontSize: 12.5, boxShadow: pressed ? "var(--shadow)" : "none", cursor: "pointer" });
+  const editorLines = Math.max(lines.length, 16);
+  const linePx = 24;
+  const editorPadTop = 14;
+  const editorPadBottom = 18;
+  const editorHeight = editorLines * linePx + editorPadTop + editorPadBottom;
+  const modeStyle = (pressed: boolean): CSSProperties => ({ height: 26, boxSizing: "border-box", padding: "0 10px", borderRadius: 4, border: pressed ? "1px solid var(--line)" : "1px solid transparent", background: pressed ? "var(--panel)" : "transparent", color: pressed ? "var(--fg)" : "var(--fg2)", fontWeight: pressed ? 600 : 500, fontSize: 12.5, boxShadow: "none", cursor: "pointer" });
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-          <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>{name}</h3>
+          <h3 style={{ margin: 0, fontSize: 16, fontWeight: 500 }}>{name}</h3>
           <span className="ws-mono" style={{ fontSize: 12, color: "var(--fg3)" }}>{project.name} / {path}</span>
         </div>
         <div style={{ display: "inline-flex", gap: 2, padding: 2, border: "1px solid var(--line)", borderRadius: 6, background: "var(--panel2)" }}>
@@ -446,23 +497,23 @@ function DocView({ project, docPath, docMode, docDraft, docDirty, onDocMode, onD
         </div>
       </div>
       {docMode === "preview" ? (
-        <article style={{ border: "1px solid var(--line)", borderRadius: 8, background: "var(--panel)", boxShadow: "var(--shadow)", maxWidth: 680, padding: "28px 36px 36px" }}>
+        <article style={{ border: "1px solid var(--line)", borderRadius: 8, background: "var(--panel)", boxShadow: "none", maxWidth: 680, padding: "28px 36px 36px" }}>
           <Markdown text={docDraft} variant="doc" />
         </article>
       ) : (
-        <div className="ws-mono" style={{ display: "flex", border: "1px solid var(--line)", borderRadius: 8, background: "var(--panel)", boxShadow: "var(--shadow)", overflow: "hidden" }}>
-          <div aria-hidden style={{ flex: "0 0 52px", padding: "14px 12px 14px 0", textAlign: "right", color: "var(--fg3)", fontSize: 12, lineHeight: "24px" }}>
-            {lines.map((_, index) => <div key={index}>{index + 1}</div>)}
+        <div className="ws-mono" style={{ display: "flex", border: "1px solid var(--line)", borderRadius: 8, background: "var(--panel)", boxShadow: "none", overflow: "hidden" }}>
+          <div aria-hidden style={{ flex: "0 0 52px", boxSizing: "border-box", height: editorHeight, padding: `${editorPadTop}px 12px ${editorPadBottom}px 0`, textAlign: "right", color: "var(--fg3)", fontSize: 12, lineHeight: `${linePx}px` }}>
+            {Array.from({ length: editorLines }, (_, index) => <div key={index}>{index + 1}</div>)}
           </div>
           <textarea
             className="ws-mono"
             aria-label={`${name} source`}
             value={docDraft}
             spellCheck={false}
-            rows={Math.max(lines.length, 16)}
+            rows={editorLines}
             onChange={(event) => onDocDraft(event.target.value)}
             onKeyDown={(event) => { if ((event.metaKey || event.ctrlKey) && event.key === "s") { event.preventDefault(); onSaveDoc(); } }}
-            style={{ flex: 1, minWidth: 0, border: 0, resize: "none", background: "transparent", color: "var(--fg)", fontSize: 13, lineHeight: "24px", padding: "14px 20px 14px 14px" }}
+            style={{ flex: 1, minWidth: 0, boxSizing: "border-box", height: editorHeight, border: 0, resize: "none", background: "transparent", color: "var(--fg)", fontSize: 13, lineHeight: `${linePx}px`, padding: `${editorPadTop}px 20px ${editorPadBottom}px 14px`, whiteSpace: "pre", overflowX: "auto", overflowY: "hidden" }}
           />
         </div>
       )}
@@ -484,7 +535,7 @@ function TaskCard({ project, task, selected, onSelectTask }: { project: Project;
         border: selected ? "1px solid var(--accent)" : "1px solid var(--line)",
         borderRadius: 6,
         background: selected ? "var(--accent-bg)" : task.status === "done" ? "var(--panel2)" : "var(--panel)",
-        boxShadow: selected ? "0 0 0 3px var(--accent-bg)" : "var(--shadow)",
+        boxShadow: "none",
         display: "flex",
         flexDirection: "column",
         gap: 4,
@@ -494,8 +545,9 @@ function TaskCard({ project, task, selected, onSelectTask }: { project: Project;
       }}
     >
       <span style={{ display: "flex", alignItems: "center", gap: 5 }}>
-        <span aria-label={statusWord(task.status)} style={{ width: 8, height: 8, borderRadius: 99, boxSizing: "border-box", background: task.status === "waiting" ? "transparent" : statusColor(task.status), border: task.status === "waiting" ? "1.5px solid var(--fg3)" : 0, flex: "0 0 auto" }} />
-        <span className="ws-mono" style={{ fontSize: 10.5, fontWeight: 600, color: "var(--fg3)" }}>{task.id}</span>
+        <span aria-hidden style={{ width: 8, height: 8, borderRadius: 99, boxSizing: "border-box", background: task.status === "waiting" ? "transparent" : statusColor(task.status), border: task.status === "waiting" ? "1.5px solid var(--fg3)" : 0, flex: "0 0 auto" }} />
+        <span className="ws-mono" style={{ fontSize: 11, fontWeight: 500, color: "var(--fg3)" }}>{task.id}</span>
+        <span style={{ fontSize: 11, fontWeight: 500, color: statusColor(task.status) }}>{statusWord(task.status)}</span>
         {owner ? (
           <span style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 4 }}>
             <Avatar initials={owner.person.initials} avatar={owner.person.avatar} size={16} />
@@ -525,7 +577,7 @@ function GraphView({ project, selectedTaskId, onSelectTask }: { project: Project
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <div style={{ display: "flex", alignItems: "flex-end", gap: 14, flexWrap: "wrap" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-          <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>Plan graph</h3>
+          <h3 style={{ margin: 0, fontSize: 16, fontWeight: 500 }}>Plan graph</h3>
           <span style={{ fontSize: 12.5, color: "var(--fg2)" }}>Stages run left to right. Tasks in the same stage can run at the same time.</span>
         </div>
         <div style={{ marginLeft: "auto", display: "flex", gap: 12, fontSize: 12, color: "var(--fg2)" }}>
@@ -541,7 +593,7 @@ function GraphView({ project, selectedTaskId, onSelectTask }: { project: Project
         <div style={{ display: "flex", gap: 18, alignItems: "flex-start", minWidth: "min-content" }}>
           {columns.map((column) => (
             <div key={column.index} style={{ width: 168, flex: "0 0 auto", display: "flex", flexDirection: "column", gap: 8 }}>
-              <div style={{ minHeight: 32, fontSize: 11, fontWeight: 600, letterSpacing: "0.04em", textTransform: "uppercase", color: "var(--fg3)" }}>{column.label}</div>
+              <div style={{ minHeight: 32, fontSize: 11, fontWeight: 500, letterSpacing: "0.04em", textTransform: "uppercase", color: "var(--fg3)" }}>{column.label}</div>
               {column.tasks.map((task) => (
                 <TaskCard key={task.id} project={project} task={task} selected={task.id === selectedTaskId} onSelectTask={onSelectTask} />
               ))}
@@ -550,12 +602,12 @@ function GraphView({ project, selectedTaskId, onSelectTask }: { project: Project
         </div>
       </div>
       {selected && stage ? (
-        <section aria-label={`${selected.id} details`} style={{ border: "1px solid var(--line)", borderRadius: 8, background: "var(--panel)", boxShadow: "var(--shadow)", padding: "14px 16px", display: "flex", flexDirection: "column", gap: 12 }}>
+        <section aria-label={`${selected.id} details`} style={{ border: "1px solid var(--line)", borderRadius: 8, background: "var(--panel)", boxShadow: "none", padding: "14px 16px", display: "flex", flexDirection: "column", gap: 12 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <IdChip id={selected.id} />
-            <span style={{ fontSize: 15, fontWeight: 600 }}>{selected.title}</span>
+            <span style={{ fontSize: 15, fontWeight: 500 }}>{selected.title}</span>
             <span style={{ fontSize: 12, color: "var(--fg3)" }}>{stage.label}</span>
-            <span style={{ fontSize: 12, fontWeight: 600, color: statusColor(selected.status) }}>{statusWord(selected.status)}</span>
+            <span style={{ fontSize: 12, fontWeight: 500, color: statusColor(selected.status) }}>{statusWord(selected.status)}</span>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 16 }}>
             <TaskList title="Needs" project={project} tasks={needs} />
@@ -571,7 +623,7 @@ function GraphView({ project, selectedTaskId, onSelectTask }: { project: Project
 function TaskList({ title, project, tasks }: { title: string; project: Project; tasks: Task[] }) {
   return (
     <div>
-      <div style={{ marginBottom: 4, fontSize: 11, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--fg3)" }}>{title}</div>
+      <div style={{ marginBottom: 4, fontSize: 11, fontWeight: 500, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--fg3)" }}>{title}</div>
       {tasks.length === 0 ? <div style={{ fontSize: 12.5, color: "var(--fg3)" }}>None</div> : (
         <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
           {tasks.map((task) => {
@@ -598,6 +650,86 @@ function TaskList({ title, project, tasks }: { title: string; project: Project; 
   );
 }
 
+function ProjectStatusLine({ project, agent }: { project: Project; agent?: Agent }) {
+  const [showNext, setShowNext] = useState(false);
+  const task = agent?.taskId ? project.tasks.find((item) => item.id === agent.taskId) : undefined;
+  const active = agent?.status === "active";
+  return (
+    <section aria-label="Project status" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <p style={{ margin: 0, fontSize: 14, lineHeight: 1.45 }}>
+        <span style={{ fontWeight: 500 }}>Now · </span>
+        {project.now}
+      </p>
+      <div>
+        <button type="button" aria-expanded={showNext} onClick={() => setShowNext((current) => !current)} style={{ ...quietButton, height: 28, padding: "0 12px", fontSize: 13 }}>
+          {showNext ? "Hide next step" : "Next step"}
+        </button>
+        {showNext ? (
+          <p style={{ margin: "8px 0 0", fontSize: 14, lineHeight: 1.45, color: "var(--fg2)" }}>
+            <span style={{ fontWeight: 500, color: "var(--fg)" }}>Next · </span>
+            {project.next}
+          </p>
+        ) : null}
+      </div>
+      {agent ? (
+        <p style={{ margin: 0, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 13 }}>
+          <StatusPill tone={active ? "active" : "idle"}>{active ? "Active" : agent.idleLabel ?? "Idle"}</StatusPill>
+          <span style={{ fontWeight: 500 }}>{agent.label}</span>
+          <span style={{ color: "var(--fg2)" }}>{task ? `${task.id} ${task.title}` : "No task"} · {agent.branch}</span>
+        </p>
+      ) : (
+        <p style={{ margin: 0, fontSize: 13, color: "var(--fg2)" }}>No agent selected</p>
+      )}
+    </section>
+  );
+}
+
+function AttentionPanel({ project, chatAgentId, onSettle, onApplyPlan, onDiscardPlan }: { project: Project; chatAgentId: string | null; onSettle: (action: SettleAction, path: string) => void; onApplyPlan: (index: number) => void; onDiscardPlan: (index: number) => void }) {
+  const overlaps = overlapsForAgent(project, chatAgentId);
+  const questions = openQuestions(project);
+  const approvals = pendingApprovals(project);
+  if (overlaps.length === 0 && questions.length === 0 && approvals.length === 0) return null;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      {questions.length > 0 || overlaps.length > 0 ? (
+        <div role="alert" aria-live="assertive" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          {questions.map((question) => (
+            <section key={question.id} style={{ border: "1px solid var(--conf-line)", background: "var(--conf-bg)", borderRadius: 12, padding: "12px 14px", display: "flex", flexDirection: "column", gap: 6 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <StatusPill tone="overlap">Question</StatusPill>
+                <span style={{ fontWeight: 500 }}>{question.agentLabel}</span>
+                <span style={{ color: "var(--fg2)" }}>{question.at}</span>
+              </div>
+              <p style={{ margin: 0, fontSize: 14, lineHeight: 1.5 }}>{question.text}</p>
+            </section>
+          ))}
+          {overlaps.map((overlap) => (
+            <ConflictCard key={overlap.path} overlap={overlap} onSettle={onSettle} />
+          ))}
+        </div>
+      ) : null}
+      {approvals.length > 0 ? (
+        <div role="status" aria-live="polite" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {approvals.map((approval) => {
+            const message = project.chat[approval.chatIndex];
+            if (!message || message.type !== "agent") return null;
+            const block = message.blocks.find((item) => item.kind === "planChange" && !item.change.applied);
+            if (!block || block.kind !== "planChange") return null;
+            return (
+              <div key={approval.id}>
+                <StatusPill tone="idle">Approval</StatusPill>
+                <div style={{ marginTop: 8 }}>
+                  <PlanChangeCard change={block.change} index={approval.chatIndex} onApplyPlan={onApplyPlan} onDiscardPlan={onDiscardPlan} />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export function MainColumn(props: {
   project: import("@/src/workspace/types").Project; chatAgentId: string | null; onChatAgent: (agentId: string) => void;
   tab: "chat" | "graph" | "doc"; docPath: string | null; docMode: "preview" | "edit";
@@ -605,15 +737,27 @@ export function MainColumn(props: {
   onDocMode: (mode: "preview" | "edit") => void; docDraft: string; docDirty: boolean; onDocDraft: (text: string) => void;
   onSaveDoc: () => void; onDiscardDoc: () => void; draft: string; onDraft: (text: string) => void; onSend: () => void;
   attachedTaskId: string | null; onApplyPlan: (index: number) => void; onDiscardPlan: (index: number) => void;
-  conflict: { path: string; youSince: string; otherName: string; otherHarness: string; otherSince: string } | null;
-  settledNote: string | null; onSettle: (action: "take" | "leave" | "lock") => void;
+  settledNote: string | null; onSettle: (action: SettleAction, path: string) => void;
   selectedTaskId: string | null; onSelectTask: (taskId: string) => void;
 }) {
   const { project, chatAgentId, tab, docPath, docDirty } = props;
+  const [showThread, setShowThread] = useState(false);
+  const [showRoutine, setShowRoutine] = useState(false);
+  const [docsOpen, setDocsOpen] = useState(false);
   const chat = findAgent(project, chatAgentId ?? undefined);
   const you = project.people.find((person) => person.isYou);
   const anyAgents = project.people.some((person) => person.agents.length > 0);
   const docName = docPath ? baseName(docPath) : "Document";
+  const overlaps = overlapsForAgent(project, chatAgentId);
+
+  useEffect(() => {
+    if (!docsOpen) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setDocsOpen(false);
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [docsOpen]);
 
   let body: ReactNode;
   if (tab === "doc") {
@@ -621,31 +765,42 @@ export function MainColumn(props: {
   } else if (tab === "graph") {
     body = <GraphView project={project} selectedTaskId={props.selectedTaskId} onSelectTask={props.onSelectTask} />;
   } else if (!chatAgentId && !anyAgents) {
-    body = <EmptyChat title={`No agent running on ${project.name}`} body="Start an agent on the left. You chat with it here, and it can draft tasks for the plan." />;
+    body = <EmptyChat title={`No agent running on ${project.name}`} body="Start an agent on the left. Overlaps, questions, and approvals stay on this page. The conversation stays folded." />;
   } else if (!chatAgentId && (you?.agents.length ?? 0) === 0) {
-    body = <EmptyChat title={`You have no agent on ${project.name}`} body="Start one on the left to chat with it here. Then take a task from the plan." />;
+    body = <EmptyChat title={`You have no agent on ${project.name}`} body="Start one on the left, then take a task from the plan. The conversation stays folded until you open it." />;
   } else {
     body = (
-      <div style={{ display: "flex", flexDirection: "column", gap: 16, flex: 1, minHeight: "100%" }} aria-label={chat ? `Chat with ${chat.agent.label}` : "Chat"}>
-        {props.conflict ? <ConflictCard conflict={props.conflict} label={chat?.agent.label ?? "agent"} harness={chat?.agent.harness} onSettle={props.onSettle} /> : null}
-        {!props.conflict && props.settledNote ? (
-          <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 12px", borderRadius: 6, background: "var(--panel2)", border: "1px solid var(--line)", fontSize: 13, color: "var(--fg2)" }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 16, flex: 1, minHeight: "100%" }} aria-label={chat ? `Work for ${chat.agent.label}` : "Work"}>
+        {overlaps.length === 0 && props.settledNote ? (
+          <div role="status" style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 12px", borderRadius: 12, background: "var(--panel2)", border: "1px solid var(--line)", fontSize: 13, color: "var(--fg2)" }}>
             {props.settledNote}
           </div>
         ) : null}
         {chat ? <WorkStrip project={project} agent={chat.agent} /> : null}
-        <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-          {project.chat.map((item, index) => (
-            <ChatEntry key={index} item={item} index={index} project={project} onApplyPlan={props.onApplyPlan} onDiscardPlan={props.onDiscardPlan} />
-          ))}
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+          <button type="button" aria-expanded={showThread} onClick={() => setShowThread((current) => !current)} style={quietButton}>
+            {showThread ? "Hide conversation" : `Conversation · ${project.chat.length} ${project.chat.length === 1 ? "message" : "messages"}`}
+          </button>
+          {showThread ? (
+            <button type="button" aria-pressed={showRoutine} onClick={() => setShowRoutine((current) => !current)} style={quietButton}>
+              {showRoutine ? "Hide routine activity" : "Show routine activity"}
+            </button>
+          ) : null}
         </div>
+        {showThread ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+            {project.chat.map((item, index) => (
+              <ChatEntry key={index} item={item} index={index} project={project} showRoutine={showRoutine} onApplyPlan={props.onApplyPlan} onDiscardPlan={props.onDiscardPlan} />
+            ))}
+          </div>
+        ) : null}
         <Composer project={project} chatAgentId={chatAgentId} draft={props.draft} attachedTaskId={props.attachedTaskId} onDraft={props.onDraft} onSend={props.onSend} onChatAgent={props.onChatAgent} />
       </div>
     );
   }
 
   return (
-    <section className="ws-sans ws-main" aria-label="Conversation" style={{ flex: "999 1 560px", minWidth: 0, height: "100%", background: "var(--panel)", display: "flex", flexDirection: "column", overflow: "hidden", color: "var(--fg)", fontSize: 13, lineHeight: 1.45 }}>
+    <section className="ws-sans ws-main" aria-label="Work" style={{ flex: "999 1 560px", minWidth: 0, height: "100%", background: "var(--panel)", display: "flex", flexDirection: "column", overflow: "hidden", color: "var(--fg)", fontSize: 14, lineHeight: 1.5 }}>
       <style>{`
         .ws-main button, .ws-main textarea, .ws-main select { font: inherit; }
         .ws-main button:focus-visible, .ws-main textarea:focus-visible, .ws-main select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -654,10 +809,10 @@ export function MainColumn(props: {
         <button type="button" aria-current={tab === "chat" ? "page" : undefined} onClick={props.onOpenChat} style={tabStyle(tab === "chat")}>
           {chat ? (
             <>
-              Chat
+              Work
               <span style={{ fontWeight: 500, color: "var(--fg3)" }}>· {chat.agent.label}</span>
             </>
-          ) : "Chat"}
+          ) : "Work"}
         </button>
         {tab === "graph" ? (
           <span aria-current="page" style={tabStyle(true)}>
@@ -667,21 +822,29 @@ export function MainColumn(props: {
         ) : null}
         {tab === "doc" ? (
           <span aria-current="page" style={tabStyle(true)}>
-            <button type="button" onClick={() => { if (docPath) props.onOpenDoc(docPath); }} style={{ border: 0, background: "transparent", color: "inherit", font: "inherit", fontWeight: "inherit", padding: 0, cursor: "pointer", fontSize: 12.5 }}>{docName}</button>
-            {docDirty ? <span aria-label="Unsaved changes" style={{ width: 7, height: 7, borderRadius: "50%", background: "var(--accent)", display: "inline-block" }} /> : null}
+            <button type="button" onClick={() => { if (docPath) props.onOpenDoc(docPath); }} style={{ border: 0, background: "transparent", color: "inherit", font: "inherit", fontWeight: "inherit", padding: 0, cursor: "pointer", fontSize: 13 }}>{docName}</button>
+            {docDirty ? <span style={{ fontSize: 12, fontWeight: 500, color: "var(--fg)" }}>Unsaved</span> : null}
             <CloseTab label={docName} onClose={props.onCloseTab} />
           </span>
         ) : null}
-        <div style={{ marginLeft: "auto", alignSelf: "center", display: "flex", alignItems: "center", gap: 4, padding: "8px 0 8px 12px" }}>
-          <span style={{ fontSize: 11.5, color: "var(--fg3)", marginRight: 4 }}>Docs</span>
-          {project.docs.map((doc) => (
-            <button key={doc.path} type="button" onClick={() => props.onOpenDoc(doc.path)} style={{ display: "inline-flex", alignItems: "center", height: 26, boxSizing: "border-box", padding: "0 8px", borderRadius: 4, border: "1px solid var(--line)", background: "var(--panel)", fontSize: 11.5, color: "var(--fg2)", cursor: "pointer" }}>
-              {doc.path}
-            </button>
-          ))}
+        <div style={{ marginLeft: "auto", alignSelf: "center", position: "relative", padding: "8px 0 8px 12px" }}>
+          <button type="button" aria-expanded={docsOpen} aria-haspopup="true" onClick={() => setDocsOpen((current) => !current)} style={{ ...quietButton, height: 28, padding: "0 12px", fontSize: 13 }}>
+            Project files · {project.docs.length}
+          </button>
+          {docsOpen ? (
+            <div role="region" aria-label="Project files" style={{ position: "absolute", right: 0, top: "100%", zIndex: 5, minWidth: 220, padding: 8, border: "1px solid var(--line)", borderRadius: 12, background: "var(--panel)", display: "flex", flexDirection: "column", gap: 4 }}>
+              {project.docs.map((doc) => (
+                <button key={doc.path} type="button" onClick={() => { props.onOpenDoc(doc.path); setDocsOpen(false); }} style={{ ...quietButton, width: "100%", justifyContent: "flex-start", border: "1px solid transparent", background: "transparent" }}>
+                  {doc.path}
+                </button>
+              ))}
+            </div>
+          ) : null}
         </div>
       </div>
       <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "18px 32px 24px", display: "flex", flexDirection: "column", gap: 16 }}>
+        <ProjectStatusLine project={project} agent={chat?.agent} />
+        <AttentionPanel project={project} chatAgentId={chatAgentId} onSettle={props.onSettle} onApplyPlan={props.onApplyPlan} onDiscardPlan={props.onDiscardPlan} />
         {body}
       </div>
     </section>

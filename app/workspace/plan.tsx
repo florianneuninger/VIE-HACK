@@ -1,9 +1,10 @@
 "use client";
 
-import type { CSSProperties } from "react";
+import { useState, type CSSProperties } from "react";
 import { allAgents, findAgent, openTaskCount, stages, statusWord } from "@/src/workspace/derive";
 import type { Task, TaskStatus } from "@/src/workspace/types";
 import { Avatar, primaryButton, quietButton } from "./bits";
+import { Disclosure } from "./disclosure";
 
 export function PlanColumn(props: {
   project: import("@/src/workspace/types").Project;
@@ -24,6 +25,10 @@ export function PlanColumn(props: {
   const meta = project.tasks.length === 0 ? "No tasks" : `${counts.open} open · ${counts.done} done`;
   const nowSet = project.now !== "Not set yet";
   const nextSet = project.next !== "Not set yet";
+  const [showAll, setShowAll] = useState(false);
+  const [opened, setOpened] = useState<number | null>(null);
+  const running = planStages.find((stage) => stage.state === "running");
+  const firstOpen = planStages.find((stage) => stage.state !== "done");
 
   return (
     <aside aria-label="Plan" className="ws-sans" style={columnStyle}>
@@ -54,15 +59,20 @@ export function PlanColumn(props: {
           <span style={{ fontSize: 12, color: "var(--fg3)" }}>{canAct ? "Stages run in order" : "Start an agent to take or edit tasks"}</span>
         ) : null}
         {project.tasks.length > 0 ? (
-          <button type="button" onClick={onOpenGraph} style={{ ...actionButton(false), marginLeft: "auto" }}>
-            Graph
-          </button>
+          <span style={{ marginLeft: "auto", display: "inline-flex", gap: 4 }}>
+            <button type="button" aria-pressed={showAll} onClick={() => setShowAll((current) => !current)} style={actionButton(false)}>
+              {showAll ? "Current stage" : "All stages"}
+            </button>
+            <button type="button" onClick={onOpenGraph} style={actionButton(false)}>
+              Graph
+            </button>
+          </span>
         ) : null}
       </div>
 
       {project.tasks.length === 0 ? (
         <div style={emptyBox}>
-          <p style={{ margin: 0, fontSize: 13.5, fontWeight: 600, color: "var(--fg)" }}>No tasks yet</p>
+          <p style={{ margin: 0, fontSize: 13.5, fontWeight: 500, color: "var(--fg)" }}>No tasks yet</p>
           <p style={{ margin: 0, maxWidth: 260, fontSize: 12.5, lineHeight: 1.5, color: "var(--fg2)" }}>
             Tasks show here in stages, with what each one needs and who has it.
           </p>
@@ -73,6 +83,9 @@ export function PlanColumn(props: {
             const last = position === planStages.length - 1;
             const marker = markerColor(stage.state);
             const [head, ...rest] = stage.label.split(" · ");
+            const expanded = showAll || (opened !== null ? stage.index === opened : running ? stage.index === running.index : stage.index === firstOpen?.index);
+            const stagePanelId = `plan-stage-${project.id}-${stage.index}`;
+            const stageButtonId = `${stagePanelId}-button`;
             return (
               <li key={stage.index} style={{ position: "relative", padding: last ? "0 0 0 30px" : "0 0 14px 30px" }}>
                 {last ? null : (
@@ -94,16 +107,30 @@ export function PlanColumn(props: {
                     alignItems: "center",
                     justifyContent: "center",
                     fontSize: 10,
-                    fontWeight: 700,
+                    fontWeight: 500,
                     color: marker,
                   }}
                 >
                   {stage.index}
                 </span>
-                <div style={{ display: "flex", alignItems: "baseline", gap: 6, minHeight: 20 }}>
-                  <span style={{ fontSize: 12.5, fontWeight: 600, color: "var(--fg)" }}>{head}</span>
-                  {rest.length > 0 ? <span style={{ fontSize: 12, color: "var(--fg3)" }}>{rest.join(" · ")}</span> : null}
-                </div>
+                <h3 style={{ margin: 0, font: "inherit", fontWeight: 500 }}>
+                  <button
+                    type="button"
+                    id={stageButtonId}
+                    aria-expanded={expanded}
+                    aria-controls={stagePanelId}
+                    onClick={() => {
+                      setShowAll(false);
+                      setOpened(expanded ? -1 : stage.index);
+                    }}
+                    style={{ display: "flex", alignItems: "center", gap: 6, minHeight: 32, padding: "0 2px", border: 0, background: "transparent", color: "inherit", font: "inherit", textAlign: "left", cursor: "pointer" }}
+                  >
+                    <span style={{ fontSize: 13, fontWeight: 500, color: "var(--fg)" }}>{head}</span>
+                    {rest.length > 0 ? <span style={{ fontSize: 12, color: "var(--fg3)" }}>{rest.join(" · ")}</span> : null}
+                    <span style={{ fontSize: 12, color: "var(--fg3)" }}>{expanded ? "Hide" : `${stage.tasks.length} tasks`}</span>
+                  </button>
+                </h3>
+                <div id={stagePanelId} role="region" aria-labelledby={stageButtonId} hidden={!expanded}>
                 {stage.state === "done" ? (
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
                     {stage.tasks.map((task) => (
@@ -119,7 +146,7 @@ export function PlanColumn(props: {
                           border: task.id === selectedTaskId ? "1px solid var(--accent)" : "1px solid var(--line)",
                           borderRadius: 4,
                           background: task.id === selectedTaskId ? "var(--accent-bg)" : "var(--panel)",
-                          boxShadow: task.id === selectedTaskId ? "0 0 0 3px var(--accent-bg)" : "none",
+                          boxShadow: "none",
                           fontSize: 12,
                           color: "var(--fg2)",
                         }}
@@ -152,6 +179,7 @@ export function PlanColumn(props: {
                     ))}
                   </ul>
                 )}
+                </div>
               </li>
             );
           })}
@@ -190,13 +218,13 @@ function TaskCard(props: {
         display: "flex",
         flexDirection: "column",
         gap: 6,
-        boxShadow: selected ? "0 0 0 3px var(--accent-bg)" : "var(--shadow)",
+        boxShadow: "none",
       }}
     >
       <div style={{ display: "flex", alignItems: "flex-start", gap: 7 }}>
         <span style={{ display: "inline-flex", alignItems: "center", gap: 5, paddingTop: 1, flex: "0 0 auto" }}>
           <TaskGlyph status={task.status} size={15} />
-          <span style={{ fontSize: 11.5, fontWeight: 600, color: statusColor(task.status), whiteSpace: "nowrap" }}>{word}</span>
+          <span style={{ fontSize: 11.5, fontWeight: 500, color: statusColor(task.status), whiteSpace: "nowrap" }}>{word}</span>
         </span>
         <p style={{ margin: 0, flex: 1, minWidth: 0, fontSize: 13, fontWeight: 500, lineHeight: "17px", color: "var(--fg)" }}>
           <span className="ws-mono" style={{ fontSize: 11, color: "var(--fg3)", marginRight: 5 }}>{task.id}</span>
@@ -204,39 +232,7 @@ function TaskCard(props: {
         </p>
       </div>
 
-      {task.status === "waiting" && task.needs.length > 0 ? (
-        <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap", fontSize: 11.5, color: "var(--fg3)" }}>
-          Needs
-          {task.needs.map((id) => {
-            const dependency = byId.get(id);
-            return (
-              <span
-                key={id}
-                className="ws-mono"
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 3,
-                  height: 18,
-                  boxSizing: "border-box",
-                  padding: "0 5px 0 3px",
-                  border: "1px solid var(--line)",
-                  borderRadius: 3,
-                  background: "var(--panel2)",
-                  fontSize: 10.5,
-                  fontWeight: 600,
-                  color: "var(--fg2)",
-                }}
-              >
-                <TaskGlyph status={dependency?.status ?? "waiting"} size={11} />
-                {id}
-              </span>
-            );
-          })}
-        </div>
-      ) : null}
-
-      <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, flexWrap: "wrap" }}>
         {owner ? (
           <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--fg)", minWidth: 0 }}>
             <Avatar initials={owner.person.initials} avatar={owner.person.avatar} size={18} />
@@ -250,10 +246,20 @@ function TaskCard(props: {
             Unassigned
           </span>
         )}
-        <span style={{ marginLeft: "auto", display: "flex", gap: 4, flex: "0 0 auto" }}>
+        <span style={{ marginLeft: "auto", display: "flex", gap: 4, flex: "0 0 auto", flexWrap: "wrap", justifyContent: "flex-end" }}>
+          {unassigned ? (
+            <button type="button" disabled={!canAct} onClick={() => onTake(task.id)} style={actionButton(!canAct, true)}>
+              Take task
+            </button>
+          ) : null}
+          {yours ? (
+            <button type="button" disabled={!canAct} onClick={() => onRelease(task.id)} style={actionButton(!canAct)}>
+              Release task
+            </button>
+          ) : null}
           {yours ? (
             <select
-              aria-label={`Hand ${task.id} to`}
+              aria-label={`Handoff ${task.id} to`}
               disabled={!canAct || handOptions.length === 0}
               value=""
               onChange={(event) => {
@@ -262,7 +268,7 @@ function TaskCard(props: {
               }}
               style={actionButton(!canAct || handOptions.length === 0)}
             >
-              <option value="">Hand to</option>
+              <option value="">Handoff</option>
               {handOptions.map((agent) => (
                 <option key={agent.id} value={agent.id}>
                   {agent.label}
@@ -270,29 +276,53 @@ function TaskCard(props: {
               ))}
             </select>
           ) : null}
-          {yours ? (
-            <button type="button" disabled={!canAct} onClick={() => onRelease(task.id)} style={actionButton(!canAct)}>
-              Release
-            </button>
-          ) : null}
-          {unassigned ? (
-            <button type="button" disabled={!canAct} onClick={() => onTake(task.id)} style={actionButton(!canAct, true)}>
-              Take
-            </button>
-          ) : null}
-          <button type="button" disabled={!canAct} onClick={() => onEdit(task.id)} style={actionButton(!canAct)}>
-            Edit
-          </button>
         </span>
       </div>
+      <Disclosure label="Plan details">
+        {task.needs.length > 0 ? (
+          <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap", fontSize: 11.5, color: "var(--fg3)", marginBottom: 8 }}>
+            Needs
+            {task.needs.map((id) => {
+              const dependency = byId.get(id);
+              return (
+                <span
+                  key={id}
+                  className="ws-mono"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 3,
+                    height: 18,
+                    boxSizing: "border-box",
+                    padding: "0 5px 0 3px",
+                    border: "1px solid var(--line)",
+                    borderRadius: 3,
+                    background: "var(--panel2)",
+                    fontSize: 10.5,
+                    fontWeight: 500,
+                    color: "var(--fg2)",
+                  }}
+                >
+                  <TaskGlyph status={dependency?.status ?? "waiting"} size={11} />
+                  {id}
+                </span>
+              );
+            })}
+          </div>
+        ) : (
+          <p style={{ margin: "0 0 8px", fontSize: 12, color: "var(--fg3)" }}>No earlier tasks required.</p>
+        )}
+        <button type="button" disabled={!canAct} onClick={() => onEdit(task.id)} style={actionButton(!canAct)}>
+          Edit
+        </button>
+      </Disclosure>
     </div>
   );
 }
 
 function TaskGlyph({ status, size }: { status: TaskStatus; size: number }) {
-  const word = statusWord(status);
   return (
-    <span role="img" aria-label={word} style={{ color: statusColor(status), display: "inline-flex", flex: "0 0 auto" }}>
+    <span aria-hidden style={{ color: statusColor(status), display: "inline-flex", flex: "0 0 auto" }}>
       <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
         {status === "done" ? (
           <>
@@ -310,14 +340,14 @@ function TaskGlyph({ status, size }: { status: TaskStatus; size: number }) {
 }
 
 function statusColor(status: TaskStatus): string {
-  if (status === "done") return "var(--ok-fg)";
-  if (status === "in_progress") return "var(--accent)";
+  if (status === "done") return "var(--status-done-fg)";
+  if (status === "in_progress") return "var(--status-active-fg)";
   return "var(--fg3)";
 }
 
 function markerColor(state: "done" | "running" | "waiting"): string {
-  if (state === "done") return "var(--ok-fg)";
-  if (state === "running") return "var(--accent)";
+  if (state === "done") return "var(--status-done-fg)";
+  if (state === "running") return "var(--status-active-fg)";
   return "var(--fg3)";
 }
 
@@ -378,20 +408,19 @@ const headerRow: CSSProperties = {
   minHeight: 24,
 };
 
-const titleStyle: CSSProperties = { margin: 0, fontSize: 13, fontWeight: 600, color: "var(--fg)" };
+const titleStyle: CSSProperties = { margin: 0, fontSize: 13, fontWeight: 500, color: "var(--fg)" };
 
 const goalsStyle: CSSProperties = {
   display: "grid",
   gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
   background: "var(--panel)",
   border: "1px solid var(--line)",
-  borderRadius: 6,
-  boxShadow: "var(--shadow)",
+  borderRadius: 12,
 };
 
 const kicker: CSSProperties = {
   fontSize: 11,
-  fontWeight: 600,
+  fontWeight: 500,
   letterSpacing: "0.06em",
   textTransform: "uppercase",
   color: "var(--fg3)",
