@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import Ui from "./ui";
+import "./theme.css";
 
 export const metadata = {
   title: "TBD · Workspace",
