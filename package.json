@@ -6,6 +6,9 @@
     "dev": "next dev --hostname 127.0.0.1",
     "build": "next build && node scripts/migrate.mjs",
     "start": "next start --hostname 127.0.0.1",
+    "desktop": "node desktop/launch.cjs",
+    "desktop:dev": "node desktop/launch.cjs --dev",
+    "desktop:rebuild": "node desktop/launch.cjs --rebuild",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "node scripts/build-mcp.mjs && node --import ./src/test/register.mjs --experimental-strip-types --test src/control-plane/perform.test.ts src/control-plane/http.test.ts src/control-plane/audience.test.ts src/control-plane/processes.test.ts src/control-plane/store.test.ts src/git/worktree.test.ts src/git/markdown.test.ts src/workspace/workspace.test.ts src/workspace/live.test.ts && node --test src/mcp/stdio.test.mjs",
@@ -27,6 +30,7 @@
     "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "electron": "^45.8.2",
     "esbuild": "^0.28.2",
     "eslint": "^10",
     "eslint-config-next": "16.5.3",
@@ -36,5 +40,7 @@
   },
   "engines": {
     "node": ">=22.6.0"
-  }
+  },
+  "main": "desktop/main.cjs",
+  "productName": "VIE HACK"
 }
