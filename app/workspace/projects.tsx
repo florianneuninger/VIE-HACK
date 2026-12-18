@@ -13,7 +13,7 @@ export function ProjectsScreen(props: { projects: Project[]; onOpen: (id: string
     <div className="ws-sans ws-projects ws-overview">
       <div style={{ maxWidth: 1120, margin: "0 auto", display: "flex", flexDirection: "column", gap: 16 }}>
         <p style={{ margin: 0, maxWidth: 640, fontSize: 14, lineHeight: 1.5, color: "var(--fg2)" }}>
-          Sample workspace. Counts come from these projects only.
+          Counts come from the projects on this machine.
         </p>
         <div className="ws-summary" aria-label="Workspace summary">
           <div>
