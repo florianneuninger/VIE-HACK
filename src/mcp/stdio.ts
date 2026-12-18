@@ -152,6 +152,30 @@ server.registerTool(
 );
 
 server.registerTool(
+  "read_markdown",
+  {
+    description: "Read one markdown file. An agent reads it from its own worktree.",
+    inputSchema: {
+      path: z.string(),
+      projectId: z.string().optional(),
+    },
+  },
+  async (args) => run("read_markdown", args),
+);
+
+server.registerTool(
+  "write_markdown",
+  {
+    description: "Write one markdown file in your worktree. The file is claimed first.",
+    inputSchema: {
+      path: z.string(),
+      body: z.string(),
+    },
+  },
+  async (args) => run("write_markdown", args),
+);
+
+server.registerTool(
   "attach_checkout",
   {
     description:

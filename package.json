@@ -8,7 +8,7 @@
     "start": "next start --hostname 127.0.0.1",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "node scripts/build-mcp.mjs && node --import ./src/test/register.mjs --experimental-strip-types --test src/control-plane/perform.test.ts src/control-plane/http.test.ts src/git/worktree.test.ts src/git/markdown.test.ts src/workspace/workspace.test.ts && node --test src/mcp/stdio.test.mjs",
+    "test": "node scripts/build-mcp.mjs && node --import ./src/test/register.mjs --experimental-strip-types --test src/control-plane/perform.test.ts src/control-plane/http.test.ts src/control-plane/processes.test.ts src/control-plane/store.test.ts src/git/worktree.test.ts src/git/markdown.test.ts src/workspace/workspace.test.ts && node --test src/mcp/stdio.test.mjs",
     "e2e": "node scripts/build-mcp.mjs && next build && playwright install chromium && node --test --test-concurrency=1 e2e/program.test.mjs",
     "mcp": "node scripts/build-mcp.mjs && node dist/mcp.mjs"
   },

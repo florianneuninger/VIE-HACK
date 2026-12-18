@@ -238,7 +238,8 @@ describe("the running program", { concurrency: 1 }, () => {
     const cancelled = await mcpCall(agentId, "delegate_task", { task: "Stop this one." });
     await mcpCall(agentId, "task_cancel", { taskId: cancelled.taskId });
     await assert.rejects(() => readFile(path.join(cancelled.worktree, ".e2e-agent"), "utf8"));
-    await assert.rejects(() => fixture.git(["rev-parse", "--verify", cancelled.branch]));
+    const kept = await fixture.git(["rev-parse", "--verify", cancelled.branch]);
+    assert.ok(kept.length > 0);
     assert.equal(await fixture.git(["rev-parse", "--abbrev-ref", "HEAD"]), "main");
   });
 

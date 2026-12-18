@@ -1,4 +1,5 @@
-import { mkdir, open, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { mkdir, link, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { ControlPlaneError } from "./errors";
 import { seedState } from "./seed";
@@ -13,51 +14,86 @@ async function sleep(ms: number): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function pidAlive(pid: number): boolean {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
+const STALE_LOCK_MS = 10_000;
+
+/** The lock appears only after its contents exist, via link(2). Returns the token we wrote. */
+async function acquireLock(lock: string): Promise<string | null> {
+  const token = `${process.pid} ${Date.now()} ${randomBytes(8).toString("hex")}`;
+  const temporary = `${lock}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+  await writeFile(temporary, `${token}\n`, { mode: 0o600 });
   try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
+    await link(temporary, lock);
+    return token;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== "EEXIST") throw error;
+    return null;
+  } finally {
+    await unlink(temporary).catch(() => undefined);
   }
 }
 
-async function lockIsStale(lock: string): Promise<boolean> {
+/** Drop our lock. A replacement with a different token is left in place. */
+async function releaseOwnLock(lock: string, token: string): Promise<void> {
+  const victim = `${lock}.${process.pid}.release`;
   try {
-    const raw = await readFile(lock, "utf8");
-    const [pidText, atText] = raw.trim().split(" ");
-    const pid = Number(pidText);
-    const at = Number(atText);
-    if (!pidAlive(pid)) return true;
-    return Number.isFinite(at) && Date.now() - at > 60_000;
+    const current = (await readFile(lock, "utf8")).trim();
+    if (current !== token) return;
+    await rename(lock, victim);
   } catch {
-    return true;
+    return;
   }
+  try {
+    const moved = (await readFile(victim, "utf8")).trim();
+    if (moved !== token) {
+      try {
+        await link(victim, lock);
+      } catch {
+        return;
+      }
+    }
+  } catch {
+    // The moved file is unreadable. Remove it below.
+  }
+  await unlink(victim).catch(() => undefined);
+}
+
+/**
+ * Move a lock aside before deleting it. Two waiters cannot both rename the
+ * same file, so one of them cannot delete the lock the other just created.
+ * A lock younger than 10s is in use, even when it is still empty.
+ */
+async function releaseStaleLock(lock: string): Promise<void> {
+  let info;
+  try {
+    info = await stat(lock);
+  } catch {
+    return;
+  }
+  if (Date.now() - info.mtimeMs <= STALE_LOCK_MS) return;
+  const victim = `${lock}.${process.pid}.${Date.now()}.stale`;
+  try {
+    await rename(lock, victim);
+  } catch {
+    return;
+  }
+  await unlink(victim).catch(() => undefined);
 }
 
 async function withLock<T>(file: string, body: () => Promise<T>): Promise<T> {
   const lock = `${file}.lock`;
   await mkdir(path.dirname(file), { recursive: true });
   for (let attempt = 0; attempt < 80; attempt += 1) {
-    try {
-      const handle = await open(lock, "wx");
+    const token = await acquireLock(lock);
+    if (token !== null) {
       try {
-        await handle.writeFile(`${process.pid} ${Date.now()}\n`);
         return await body();
       } finally {
-        await handle.close();
-        await unlink(lock).catch(() => undefined);
+        await releaseOwnLock(lock, token);
       }
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code !== "EEXIST") throw error;
-      if (await lockIsStale(lock)) {
-        await unlink(lock).catch(() => undefined);
-        continue;
-      }
-      await sleep(25);
     }
+    await releaseStaleLock(lock);
+    await sleep(25);
   }
   throw new ControlPlaneError("lock_timeout", "The control plane is busy.");
 }

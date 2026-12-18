@@ -433,9 +433,9 @@ async function taskCancel(ctx: DispatchContext, body: Record<string, unknown>, p
   const state = await readControlPlane(ctx.dataPath, ctx.now);
   const project = state.projects.find((item) => item.id === step.delegation.projectId);
   for (const stop of step.stops) {
-    stopAgentProcess(stop.pid, stop.processStartTicks);
-    if (project?.localPath && stop.worktree) {
-      await ports.removeWorktree(project.localPath, stop.worktree, stop.branch).catch(() => undefined);
+    const stopped = stopAgentProcess(stop.pid, stop.processStartTicks);
+    if (stopped && project?.localPath && stop.worktree) {
+      await ports.removeWorktree(project.localPath, stop.worktree).catch(() => undefined);
     }
   }
   return delegationView(step.delegation);

@@ -23,15 +23,16 @@ function ctx(dataPath: string): DispatchContext {
   };
 }
 
-function ports(worktree: string, started = true): Ports & { launched: number; written: string[] } {
+function ports(worktree: string, started = true): Ports & { launched: number; written: string[]; removed: unknown[][] } {
   const fake = {
     launched: 0,
     written: [] as string[],
+    removed: [] as unknown[][],
     async createWorktree(input: { agentId: string; kind: string }) {
       return { branch: `agent/${input.kind}/${input.agentId}`, worktreePath: path.join(worktree, input.agentId) };
     },
-    async removeWorktree() {
-      return undefined;
+    async removeWorktree(...args: unknown[]) {
+      fake.removed.push(args);
     },
     async changedFiles() {
       return ["src/lib/claims.ts"];
@@ -155,6 +156,29 @@ test("delegate gives the child only its task, on its own branch", async () => {
         }),
       /bound to a different agent/,
     );
+
+    const cancelled = await perform(ctx(dataPath), { op: "delegate_task", task: "Stop this one." }, fake);
+    await perform(ctx(dataPath), { op: "task_cancel", taskId: (cancelled as { taskId: string }).taskId }, fake);
+    assert.equal(fake.removed.length, 1);
+    assert.equal(fake.removed[0]?.length, 2);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("cancel leaves the worktree when the process was not stopped", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "vie-cancel-"));
+  const dataPath = path.join(dir, "state.json");
+  const fake = ports(dir);
+  fake.launch = async () => {
+    fake.launched += 1;
+    return { started: true, detail: "held", pid: process.pid, processStartTicks: null };
+  };
+  try {
+    await perform({ ...ctx(dataPath), agentId: null }, { op: "attach_checkout", localPath: dir }, fake);
+    const delegated = await perform(ctx(dataPath), { op: "delegate_task", task: "Keep working." }, fake);
+    await perform(ctx(dataPath), { op: "task_cancel", taskId: (delegated as { taskId: string }).taskId }, fake);
+    assert.equal(fake.removed.length, 0);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

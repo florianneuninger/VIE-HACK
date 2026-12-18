@@ -592,7 +592,7 @@ export function noteLaunch(
   input: {
     delegationId: string;
     pid: number | null;
-    processStartTicks: number | null;
+    processStartTicks: string | null;
     launchDetail: string;
   },
 ): PlaneState {
@@ -747,7 +747,7 @@ export function cancelDelegation(
 
 export interface AgentStop {
   pid: number | null;
-  processStartTicks: number | null;
+  processStartTicks: string | null;
   worktree: string;
   branch: string;
 }

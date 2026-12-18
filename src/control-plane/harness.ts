@@ -4,7 +4,7 @@ import { mkdir, open, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { CodingAgentKind } from "@/src/types/control-plane";
 import { mcpBundlePath, repoRoot, vieHome } from "./paths";
-import { processStartTicks } from "./processes";
+import { processStartMark } from "./processes";
 import type { DelegationRole, LaunchResult } from "./types";
 
 const CLAUDE_TOOLS = [
@@ -19,10 +19,17 @@ const CLAUDE_TOOLS = [
   "mcp__vie__announce_claim",
   "mcp__vie__resolve_conflict",
   "mcp__vie__list_conflicts",
+  "mcp__vie__read_markdown",
+  "mcp__vie__write_markdown",
   "Edit",
   "Write",
   "Read",
-  "Bash",
+  "Bash(git status:*)",
+  "Bash(git diff:*)",
+  "Bash(git log:*)",
+  "Bash(git add:*)",
+  "Bash(git commit:*)",
+  "Bash(npm test:*)",
 ];
 
 function findBin(names: string[]): string | null {
@@ -51,7 +58,9 @@ export function harnessBinary(kind: CodingAgentKind): { bin: string; args: strin
   }
   if (kind === "codex") {
     const bin = findBin(["codex"]);
-    return bin === null ? null : { bin, args: ["exec", "--skip-git-repo-check"] };
+    return bin === null
+      ? null
+      : { bin, args: ["exec", "--sandbox", "workspace-write", "--skip-git-repo-check"] };
   }
   return null;
 }
@@ -82,26 +91,17 @@ export async function writeMcpConfig(input: {
   return configPath;
 }
 
-async function writeCodexHome(input: {
-  agentId: string;
-  projectId: string;
-  dataPath: string;
-}): Promise<string> {
-  const home = path.join(vieHome(), "codex", input.agentId);
+function codexMcpArgs(input: { agentId: string; projectId: string; dataPath: string }): string[] {
   const bundle = mcpBundlePath();
-  const toml = `[mcp_servers.vie]
-command = ${JSON.stringify(process.execPath)}
-args = [${JSON.stringify(bundle)}]
-
-[mcp_servers.vie.env]
-VIE_AGENT_ID = ${JSON.stringify(input.agentId)}
-VIE_PROJECT_ID = ${JSON.stringify(input.projectId)}
-VIE_DATA_PATH = ${JSON.stringify(input.dataPath)}
-VIE_REPO_ROOT = ${JSON.stringify(repoRoot())}
-`;
-  await mkdir(home, { recursive: true });
-  await writeFile(path.join(home, "config.toml"), toml, "utf8");
-  return home;
+  const overrides: Array<[string, string]> = [
+    ["mcp_servers.vie.command", JSON.stringify(process.execPath)],
+    ["mcp_servers.vie.args", JSON.stringify([bundle])],
+    ["mcp_servers.vie.env.VIE_AGENT_ID", JSON.stringify(input.agentId)],
+    ["mcp_servers.vie.env.VIE_PROJECT_ID", JSON.stringify(input.projectId)],
+    ["mcp_servers.vie.env.VIE_DATA_PATH", JSON.stringify(input.dataPath)],
+    ["mcp_servers.vie.env.VIE_REPO_ROOT", JSON.stringify(repoRoot())],
+  ];
+  return overrides.flatMap(([key, value]) => ["-c", `${key}=${value}`]);
 }
 
 /**
@@ -138,10 +138,8 @@ export async function launchHarness(input: {
   if (input.kind === "claude-code" && input.mcpConfigPath) {
     args.push("--mcp-config", input.mcpConfigPath);
   }
+  if (input.kind === "codex") args.push(...codexMcpArgs(input));
   const childEnv = { ...process.env };
-  if (input.kind === "codex") {
-    childEnv.CODEX_HOME = await writeCodexHome(input);
-  }
   const logPath = path.join(vieHome(), "logs", `${input.agentId}.log`);
   await mkdir(path.dirname(logPath), { recursive: true });
   const log = await open(logPath, "a");
@@ -155,7 +153,7 @@ export async function launchHarness(input: {
     const prompt = input.kind === "codex" ? input.task : `Role: ${input.role}\n\n${input.task}`;
     child.stdin?.write(prompt);
     child.stdin?.end();
-    const ticks = child.pid === undefined ? null : processStartTicks(child.pid);
+    const ticks = child.pid === undefined ? null : processStartMark(child.pid);
     child.unref();
     return {
       started: true,
