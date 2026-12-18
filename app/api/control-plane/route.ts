@@ -44,6 +44,19 @@ function presentedToken(request: NextRequest): string | null {
   return cookie ? decodeURIComponent(cookie.slice("vie_token=".length)) : null;
 }
 
+/** The person at this machine is on every project list, so they can start their first agent there. */
+function withViewer(result: object, viewer: { id: string; name: string; handle: string } | undefined): object {
+  if (!viewer || !("projects" in result) || !Array.isArray(result.projects)) return result;
+  return {
+    ...result,
+    projects: result.projects.map((project: { people?: Array<{ id: string }> }) =>
+      Array.isArray(project.people) && !project.people.some((person) => person.id === viewer.id)
+        ? { ...project, people: [...project.people, { id: viewer.id, name: viewer.name, handle: viewer.handle, agentCount: 0 }] }
+        : project,
+    ),
+  };
+}
+
 function json(body: unknown, status = 200): Response {
   return Response.json(body, { status, headers: { "cache-control": "private, no-store" } });
 }
@@ -62,7 +75,8 @@ export async function GET(request: NextRequest): Promise<Response> {
         if (result === null || typeof result !== "object") return json(result);
         const local = await readControlPlane(ctx.dataPath, ctx.now);
         const viewer = await viewerFromProfile(ctx.dataPath, local.employees);
-        return json(viewer ? { ...result, viewerEmployeeId: viewer } : result);
+        if (!viewer) return json(result);
+        return json({ ...withViewer(result, local.employees.find((employee) => employee.id === viewer)), viewerEmployeeId: viewer });
       }
       if (identity.kind !== "person" || result === null || typeof result !== "object") return json(result);
       const state = await readControlPlane(ctx.dataPath, ctx.now);

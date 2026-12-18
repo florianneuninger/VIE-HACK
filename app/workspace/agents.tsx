@@ -17,8 +17,9 @@ export function AgentsColumn(props: {
   unavailable?: Partial<Record<Harness, string>>;
   options?: Harness[];
   onSelectAgent: (agentId: string) => void;
+  variant?: "column" | "rail";
 }) {
-  const { project, chatAgentId, harness, onHarness, onStart, unavailable, options, onSelectAgent } = props;
+  const { project, chatAgentId, harness, onHarness, onStart, unavailable, options, onSelectAgent, variant = "column" } = props;
   const [anotherOpen, setAnotherOpen] = useState(false);
   const shared = sharedPaths(project);
   const rows = allAgents(project);
@@ -29,7 +30,7 @@ export function AgentsColumn(props: {
   const showStarter = you !== undefined && (you.agents.length === 0 || anotherOpen);
 
   return (
-    <aside aria-label="Agents" className="ws-sans ws-pane" style={columnStyle}>
+    <aside aria-label="Agents" className="ws-sans ws-pane" style={variant === "rail" ? railStyle : columnStyle}>
       <div style={headerRow}>
         <h2 style={titleStyle}>Agents</h2>
         <span style={metaStyle}>{columnMeta(rows.length, active, subagentCount)}</span>
@@ -119,7 +120,7 @@ function PersonHeader({ person }: { person: Person }) {
       <Avatar initials={person.initials} avatar={person.avatar} />
       <span style={{ fontSize: 13, fontWeight: 500, color: "var(--fg)" }}>{person.name}</span>
       {person.isYou ? <span style={youTag}>You</span> : null}
-      <span style={{ marginLeft: "auto", fontSize: 11.5, color: "var(--fg3)", whiteSpace: "nowrap" }}>{personMeta(person)}</span>
+      <span style={{ marginLeft: "auto", fontSize: 12, color: "var(--fg2)", whiteSpace: "nowrap" }}>{personMeta(person)}</span>
     </div>
   );
 }
@@ -176,7 +177,7 @@ function StarterForm(props: {
       <button type="button" onClick={onStart} disabled={Boolean(unavailable?.[harness])} style={{ ...primaryButton, height: 32, padding: "0 12px", fontSize: 12.5, alignSelf: "flex-start", opacity: unavailable?.[harness] ? 0.45 : 1 }}>
         Start agent
       </button>
-      <p style={{ margin: 0, fontSize: 11.5, lineHeight: 1.45, color: "var(--fg3)" }}>
+      <p style={{ margin: 0, fontSize: 13, lineHeight: 1.45, color: "var(--fg2)" }}>
         Run as many as you like, from any harness. Each one gets its own branch and claims.
       </p>
     </fieldset>
@@ -235,7 +236,7 @@ function AgentCard(props: { agent: Agent; inChat: boolean; shared: Set<string>; 
           <Mark harness={agent.harness} size={20} />
           <span style={{ fontSize: 13, fontWeight: 500, color: "var(--fg)", whiteSpace: "nowrap" }}>{agent.label}</span>
           {agent.taskId ? (
-            <span className="ws-mono" style={{ display: "inline-flex", alignItems: "center", height: 18, boxSizing: "border-box", padding: "0 5px", fontSize: 11, fontWeight: 500, color: "var(--fg2)", border: "1px solid var(--line)", borderRadius: 999, background: "var(--panel2)" }}>
+            <span className="ws-mono" style={{ display: "inline-flex", alignItems: "center", height: 22, boxSizing: "border-box", padding: "0 6px", fontSize: 12, fontWeight: 600, color: "var(--fg)", border: "1px solid var(--line)", borderRadius: 8, background: "var(--panel2)" }}>
               {agent.taskId}
             </span>
           ) : (
@@ -340,8 +341,17 @@ const columnStyle: CSSProperties = {
   flexDirection: "column",
   gap: 14,
   color: "var(--fg)",
-  fontSize: 13,
+  fontSize: 14,
   lineHeight: 1.45,
+};
+
+const railStyle: CSSProperties = {
+  ...columnStyle,
+  maxHeight: "none",
+  overflow: "visible",
+  padding: 0,
+  background: "transparent",
+  borderRight: 0,
 };
 
 const headerRow: CSSProperties = {
@@ -365,11 +375,11 @@ const youTag: CSSProperties = {
   borderRadius: 3,
 };
 const kickerStyle: CSSProperties = {
-  fontSize: 11,
-  fontWeight: 500,
-  letterSpacing: "0.06em",
+  fontSize: 12,
+  fontWeight: 700,
+  letterSpacing: "0.04em",
   textTransform: "uppercase",
-  color: "var(--fg3)",
+  color: "var(--fg2)",
 };
 const starterPanel: CSSProperties = {
   background: "var(--panel)",
