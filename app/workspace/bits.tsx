@@ -5,7 +5,9 @@ import type { ClaimKind, Harness } from "@/src/workspace/types";
 export function harnessMark(harness: Harness): string {
   if (harness === "Claude Code") return "CC";
   if (harness === "Codex") return "CX";
-  return "GB";
+  if (harness === "Grok Build") return "GB";
+  const letters = harness.replace(/[^A-Za-z0-9]/g, "");
+  return (letters.slice(0, 2) || "AG").toUpperCase();
 }
 
 const avatarFill = ["var(--a1)", "var(--a2)", "var(--a3)", "var(--a4)"];

@@ -51,15 +51,28 @@ export function useStartAgent(options: {
     };
   }, [redirectOnFirstRun, router]);
 
+  const pickerOptions = useMemo<Harness[]>(() => {
+    const builtIn = Object.keys(harnessIds) as Harness[];
+    const custom = (harnesses ?? []).filter((item) => !item.builtIn).map((item) => item.label as Harness);
+    return [...builtIn, ...custom.filter((label) => !builtIn.includes(label))];
+  }, [harnesses]);
+
   const unavailable = useMemo(() => {
     const missing: Partial<Record<Harness, string>> = {};
     if (!harnesses) return missing;
-    for (const [label, id] of Object.entries(harnessIds) as Array<[Harness, string]>) {
-      const info = harnesses.find((item) => item.id === id);
+    for (const label of pickerOptions) {
+      const info = harnesses.find((item) => item.id === idFor(label));
       if (info && !info.available) missing[label] = "Not installed";
     }
     return missing;
-  }, [harnesses]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [harnesses, pickerOptions]);
+
+  function idFor(label: Harness): string {
+    const known = harnessIds[label];
+    if (known) return known;
+    return harnesses?.find((item) => item.label === label)?.id ?? label;
+  }
 
   async function start(projectId: string, harness: Harness) {
     if (starting) return;
@@ -67,7 +80,7 @@ export function useStartAgent(options: {
     setNotice(null);
     onMessage(`Starting ${harness}.`);
     try {
-      const result = await setupOp<StartAgentResult>("start_agent", { projectId, harnessId: harnessIds[harness] });
+      const result = await setupOp<StartAgentResult>("start_agent", { projectId, harnessId: idFor(harness) });
       const message = result.launch.detail;
       onMessage(message);
       if (!result.launch.started) setNotice({ message, command: result.launch.command, setupLink: false });
@@ -83,7 +96,7 @@ export function useStartAgent(options: {
     }
   }
 
-  return { start, starting, unavailable, notice };
+  return { start, starting, unavailable, notice, options: pickerOptions };
 }
 
 /** The copyable command or the setup link under a launch message. */

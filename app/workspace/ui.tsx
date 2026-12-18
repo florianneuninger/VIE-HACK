@@ -378,6 +378,7 @@ export default function Ui() {
               onHarness={setHarness}
               onStart={startAgent}
               unavailable={starter.unavailable}
+              options={starter.options}
               onSelectAgent={(id) => {
                 setChatAgentId(id);
                 setTab("chat");
