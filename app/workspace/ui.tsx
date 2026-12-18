@@ -79,6 +79,46 @@ export default function Ui() {
     return () => media.removeEventListener("change", onChange);
   }, []);
 
+  useEffect(() => {
+    const root = document.documentElement;
+    const body = document.body;
+    const shell = document.querySelector<HTMLElement>(".ws-root");
+    const measured = shell ? getComputedStyle(shell).backgroundColor : "";
+    const fallback = theme === "dark" ? "#14161a" : "#f4f4f5";
+    const background = measured && measured !== "transparent" && measured !== "rgba(0, 0, 0, 0)" ? measured : fallback;
+    const scheme = theme === "dark" ? "dark" : "light";
+    const previous = {
+      rootBackground: root.style.backgroundColor,
+      bodyBackground: body.style.backgroundColor,
+      rootScheme: root.style.colorScheme,
+      bodyScheme: body.style.colorScheme,
+      rootOverflow: root.style.overflow,
+      bodyOverflow: body.style.overflow,
+      rootHeight: root.style.height,
+      bodyHeight: body.style.height,
+    };
+
+    root.style.backgroundColor = background;
+    body.style.backgroundColor = background;
+    root.style.colorScheme = scheme;
+    body.style.colorScheme = scheme;
+    root.style.overflow = "hidden";
+    body.style.overflow = "hidden";
+    root.style.height = "100dvh";
+    body.style.height = "100dvh";
+
+    return () => {
+      root.style.backgroundColor = previous.rootBackground;
+      body.style.backgroundColor = previous.bodyBackground;
+      root.style.colorScheme = previous.rootScheme;
+      body.style.colorScheme = previous.bodyScheme;
+      root.style.overflow = previous.rootOverflow;
+      body.style.overflow = previous.bodyOverflow;
+      root.style.height = previous.rootHeight;
+      body.style.height = previous.bodyHeight;
+    };
+  }, [theme]);
+
   function toggleTheme() {
     setTheme((current) => {
       const next = current === "light" ? "dark" : "light";
@@ -331,8 +371,8 @@ export default function Ui() {
       {project === null ? (
         <ProjectsScreen projects={projects} onOpen={openProject} />
       ) : (
-        <div style={{ flex: 1, minHeight: 0, display: "flex", flexWrap: "wrap", alignItems: "stretch" }}>
-          <div style={{ flex: "1 1 300px", minWidth: 280, maxWidth: 360, minHeight: 0, display: "flex" }}>
+        <div className="ws-columns">
+          <div className="ws-col ws-col-agents">
             <AgentsColumn
               project={project}
               chatAgentId={chatAgentId}
@@ -345,7 +385,7 @@ export default function Ui() {
               }}
             />
           </div>
-          <div style={{ flex: "999 1 560px", minWidth: 0, minHeight: 0, display: "flex", background: "var(--panel)" }}>
+          <div className="ws-col ws-col-main">
             <MainColumn
               project={project}
               chatAgentId={chatAgentId}
@@ -375,7 +415,7 @@ export default function Ui() {
               onSelectTask={setSelectedTaskId}
             />
           </div>
-          <div style={{ flex: "1 1 340px", minWidth: 300, maxWidth: 420, minHeight: 0, display: "flex" }}>
+          <div className="ws-col ws-col-plan">
             <PlanColumn
               project={project}
               canAct={Boolean(project.people.find((person) => person.isYou)?.agents.length)}

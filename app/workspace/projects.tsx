@@ -12,7 +12,7 @@ export function ProjectsScreen(props: { projects: Project[]; onOpen: (id: string
 
   return (
     <div
-      className="ws-sans"
+      className="ws-sans ws-projects"
       style={{
         boxSizing: "border-box",
         padding: "56px 32px 64px",
