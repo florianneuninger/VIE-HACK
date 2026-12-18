@@ -3,9 +3,11 @@
 Hackathon am 18.12.2026. Team: Florian Neuninger (`florianneuninger`) und Alex (`Alex-saldo`).
 Case: [Imploa AI](https://imploa.ai/), Implementierungspartner für AI im DACH-Raum.
 
+Produktname: **TBD**. VIE HACK ist das Repository und der Hackathon, nicht der Name des Werkzeugs.
+
 ## Das Werkzeug
 
-VIE HACK ist ein Desktop-Workspace für ein Team, das mit bestehenden Coding Agents arbeitet: Claude Code, Codex und Grok Build. Man öffnet ein Repository und arbeitet darin. Die Fläche zeigt das Projekt, die Dateien, die Änderung und die Agent-Session. Ein eigener Agent-Harness entsteht nicht. Prompts werden nicht gespeichert und nicht angezeigt.
+Das Werkzeug ist ein Desktop-Workspace für ein Team, das mit bestehenden Coding Agents arbeitet: Claude Code, Codex und Grok Build. Man öffnet ein Repository und arbeitet darin. Die Fläche zeigt das Projekt, die Dateien, die Änderung und die Agent-Session. Ein eigener Agent-Harness entsteht nicht. Prompts werden nicht gespeichert und nicht angezeigt.
 
 Die Arbeitsfläche ist ein Coding-Workspace in der Art von T3 Code. Was sie vom Einzelplatz unterscheidet, sitzt in derselben Fläche: wer sonst im Projekt ist, auf welchem Branch oder Worktree, und welche Dateien beansprucht sind. Eine Überlappung erscheint an der Datei, während man arbeitet.
 
