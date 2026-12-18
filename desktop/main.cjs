@@ -3,6 +3,9 @@
 // 127.0.0.1. State lives in ~/.vie/vie-hack, the same place `npm run dev` uses.
 "use strict";
 
+/** Product name. Keep in step with src/product.ts and package.json productName. */
+const PRODUCT = "Crowd Controll";
+
 const { app, BrowserWindow, Menu, dialog, ipcMain, shell } = require("electron");
 const { spawn, execFileSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -318,7 +321,7 @@ function escapeHtml(text) {
 }
 
 function page(body) {
-  return `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html><html><head><meta charset="utf-8"><title>VIE HACK</title>
+  return `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html><html><head><meta charset="utf-8"><title>${PRODUCT}</title>
 <style>
   :root { color-scheme: light dark; }
   body { margin: 0; font: 14px/1.5 -apple-system, "Instrument Sans", system-ui, sans-serif; background: #f4f4f5; color: #1a1c21; display: flex; align-items: center; justify-content: center; height: 100vh; -webkit-app-region: drag; }
@@ -343,7 +346,7 @@ function showLoading(message) {
       maximizable: false,
       fullscreenable: false,
       show: false,
-      title: "VIE HACK",
+      title: PRODUCT,
       webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
     });
     loadingWindow.once("ready-to-show", () => loadingWindow && !loadingWindow.isDestroyed() && loadingWindow.show());
@@ -386,7 +389,7 @@ function createMainWindow() {
     minWidth: 1000,
     minHeight: 700,
     show: false,
-    title: "VIE HACK",
+    title: PRODUCT,
     backgroundColor: "#f4f4f5",
     ...(process.platform === "darwin" ? { titleBarStyle: "hidden", trafficLightPosition: { x: 16, y: 16 } } : {}),
     webPreferences: {
@@ -544,7 +547,7 @@ async function failed(error) {
   const html = page(
     `<h1>The workspace could not start</h1><p>${escapeHtml(error.message)}</p><pre>${escapeHtml(lines || "No server output.")}</pre><p style="margin-top:12px">Full log: ${escapeHtml(LOG_PATH)}</p>`,
   );
-  const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : new BrowserWindow({ width: 760, height: 560, title: "VIE HACK", webPreferences: { sandbox: true, contextIsolation: true } });
+  const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : new BrowserWindow({ width: 760, height: 560, title: PRODUCT, webPreferences: { sandbox: true, contextIsolation: true } });
   mainWindow = win;
   await win.loadURL(html);
   win.show();
@@ -599,7 +602,7 @@ async function boot() {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.setName("VIE HACK");
+  app.setName(PRODUCT);
   app.on("second-instance", () => {
     const win = mainWindow ?? loadingWindow;
     if (win && !win.isDestroyed()) {

@@ -3,7 +3,7 @@
 Hackathon am 18.12.2026. Team: Florian Neuninger (`florianneuninger`) und Alex (`Alex-saldo`).
 Case: [Imploa AI](https://imploa.ai/), Implementierungspartner für AI im DACH-Raum.
 
-Produktname: **TBD**. VIE HACK ist das Repository und der Hackathon, nicht der Name des Werkzeugs.
+Produktname: **Crowd Controll**. VIE HACK ist das Repository und der Hackathon.
 
 ## Das Werkzeug
 
@@ -19,7 +19,7 @@ Zuerst eine Liste aller Projekte. Pro Projekt steht, wer gerade daran arbeitet u
 
 **Rechts:** der Plan des Projekts. Aktueller Schritt, nächste Schritte, und wer welche Task hat. Tasks kann man annehmen, abgeben und an ein anderes Teammitglied geben.
 
-**Web** zeigt denselben Stand, wenn man nicht im Checkout ist. Die Ansicht ist zum Lesen und kein zweiter Editor. `app/page.tsx` ist ein statisches Beispiel dieser Ansicht. Der Desktop-Workspace ist noch nicht gebaut.
+**Web** zeigt denselben Stand, wenn man nicht im Checkout ist. Die Ansicht ist zum Lesen und kein zweiter Editor. `app/page.tsx` ist ein statisches Beispiel dieser Ansicht. Die Desktop-App startet mit `npm run desktop`.
 
 ## Verhalten
 
@@ -163,3 +163,6 @@ Dieselben Lese-Operationen liegen unter `GET /api/control-plane`. `POST` ändert
 - [x] Flag für überlappende Pull Requests
 - [x] Markdown im Worktree des Agents lesen und schreiben
 - [x] Oberfläche an `/api/control-plane` hängen.
+- [x] Desktop-App (Electron): `npm run desktop`, `npm run desktop:pack`
+- [x] Setup: Person, Harnesses (Claude Code, Codex, Grok Build, eigene), Projekte aus einem lokalen Checkout
+- [x] Agent aus dem Workspace starten: eigener Worktree, Terminal-Sitzung mit MCP, Stoppen gibt Claims frei

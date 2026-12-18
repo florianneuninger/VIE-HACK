@@ -1,4 +1,4 @@
-// `npm run desktop:pack`: make a double-clickable "VIE HACK.app" in dist-desktop/.
+// `npm run desktop:pack`: make a double-clickable "Crowd Controll.app" in dist-desktop/.
 // The app holds only the Electron shell. It runs the workspace from this checkout,
 // so keep the checkout where it is, and run `npm install` here first.
 // `npm run desktop:pack -- --install` also copies it to ~/Applications.
@@ -9,8 +9,8 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
-const NAME = "VIE HACK";
-const BUNDLE_ID = "ai.imploa.vie-hack";
+const NAME = "Crowd Controll";
+const BUNDLE_ID = "ai.imploa.crowd-controll";
 const root = path.resolve(__dirname, "..");
 const electronDir = path.join(root, "node_modules", "electron");
 const source = path.join(electronDir, "dist", "Electron.app");

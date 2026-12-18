@@ -1,4 +1,5 @@
 "use client";
+import { PRODUCT_NAME } from "@/src/product";
 
 export function Chrome(props: {
   theme: "light" | "dark";
@@ -61,7 +62,7 @@ export function Chrome(props: {
             flex: "0 0 auto",
           }}
         />
-        <span>[Product name]</span>
+        <span>{PRODUCT_NAME}</span>
       </div>
       {repo ? (
         <nav

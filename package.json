@@ -43,5 +43,5 @@
     "node": ">=22.6.0"
   },
   "main": "desktop/main.cjs",
-  "productName": "VIE HACK"
+  "productName": "Crowd Controll"
 }

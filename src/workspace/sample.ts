@@ -211,7 +211,7 @@ This README is the only doc in the title bar. It is the starting note for the si
 
 const brand = `# Brand
 
-Product name is not decided. Use the workspace tokens, not a new palette.
+The product is called Crowd Controll. Use the workspace tokens, not a new palette.
 `;
 
 const relayChat: ChatItem[] = [
