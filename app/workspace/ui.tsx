@@ -2,17 +2,38 @@
 
 import { useState } from "react";
 import { Chrome } from "./chrome";
+import { ConfirmDialog } from "./confirm";
 import { ProjectsScreen } from "./projects";
 import { AgentsColumn } from "./agents";
 import { PlanColumn } from "./plan";
 import { MainColumn } from "./main";
+import {
+  describeHandoff,
+  describeReleaseTask,
+  describeSettle,
+  describeTakeTask,
+  handoffTask,
+  releaseTask,
+  settleClaim,
+  takeTask,
+  type ActionResult,
+  type ConfirmCopy,
+  type SettleAction,
+} from "@/src/workspace/actions";
 import { cloneProjects } from "@/src/workspace/sample";
-import { allAgents, findAgent, sharedPaths } from "@/src/workspace/derive";
-import type { Agent, ChatItem, Harness, PlanChange, Project, ThemeName } from "@/src/workspace/types";
+import type { Agent, ChatItem, Harness, PlanChange, Project } from "@/src/workspace/types";
+
+type Pending =
+  | { kind: "settle"; action: SettleAction; path: string; agentId: string; copy: ConfirmCopy }
+  | { kind: "take-task"; taskId: string; agentId: string; copy: ConfirmCopy }
+  | { kind: "release-task"; taskId: string; copy: ConfirmCopy }
+  | { kind: "handoff"; taskId: string; agentId: string; copy: ConfirmCopy };
 
 export default function Ui() {
-  const [theme, setTheme] = useState<ThemeName>("light");
   const [projects, setProjects] = useState(cloneProjects);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [undo, setUndo] = useState<{ announcement: string; projects: Project[] } | null>(null);
+  const [statusMessage, setStatusMessage] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
   const [chatAgentId, setChatAgentId] = useState<string | null>(null);
   const [harness, setHarness] = useState<Harness>("Claude Code");
@@ -55,39 +76,66 @@ export default function Ui() {
     setTab("doc");
   }
 
-  const conflict = conflictFor(project, chatAgentId);
+  function commit(result: ActionResult) {
+    if (!result.announcement) return;
+    setUndo({ announcement: result.announcement, projects });
+    setProjects((current) => current.map((item) => (item.id === result.project.id ? result.project : item)));
+    setSettledNote(result.announcement);
+    setStatusMessage(result.announcement);
+    setPending(null);
+  }
 
-  function settle(action: "take" | "leave" | "lock") {
-    if (!project || !conflict || !chatAgentId) return;
-    const path = conflict.path;
-    const label = findAgent(project, chatAgentId)?.agent.label ?? "your agent";
-    patch(project.id, (current) => ({
-      ...current,
-      people: current.people.map((person) => ({
-        ...person,
-        agents: person.agents.map((agent) => settleAgent(agent, path, action, agent.id === chatAgentId)),
-      })),
-      chat: [
-        ...current.chat,
-        {
-          type: "system",
-          at: "Just now",
-          text:
-            action === "leave"
-              ? `You left ${path} with ${conflict.otherName}.`
-              : action === "lock"
-                ? `You locked ${path} for ${label}.`
-                : `You took ${path} for ${label}.`,
-        } satisfies ChatItem,
-      ],
-    }));
-    setSettledNote(
-      action === "lock"
-        ? `${path} is locked to ${label}. ${conflict.otherName}'s claim was released. · Just now`
-        : action === "leave"
-          ? `${path} stays with ${conflict.otherName}. Your claim was released. · Just now`
-          : `${path} stays with ${label}. ${conflict.otherName}'s claim was released. · Just now`,
-    );
+  function requestSettle(action: SettleAction, path: string) {
+    if (!project || !chatAgentId) return;
+    const copy = describeSettle(project, chatAgentId, path, action);
+    if (!copy) return;
+    setPending({ kind: "settle", action, path, agentId: chatAgentId, copy });
+  }
+
+  function requestTake(taskId: string) {
+    if (!project || !chatAgentId) return;
+    const copy = describeTakeTask(project, taskId, chatAgentId);
+    if (!copy) return;
+    setPending({ kind: "take-task", taskId, agentId: chatAgentId, copy });
+  }
+
+  function requestRelease(taskId: string) {
+    if (!project) return;
+    const copy = describeReleaseTask(project, taskId);
+    if (!copy) return;
+    setPending({ kind: "release-task", taskId, copy });
+  }
+
+  function requestHandoff(taskId: string, agentId: string) {
+    if (!project) return;
+    const copy = describeHandoff(project, taskId, agentId);
+    if (!copy) return;
+    setPending({ kind: "handoff", taskId, agentId, copy });
+  }
+
+  function confirmPending() {
+    if (!project || !pending) return;
+    if (pending.kind === "settle") {
+      commit(settleClaim(project, pending.agentId, pending.path, pending.action));
+      return;
+    }
+    if (pending.kind === "take-task") {
+      commit(takeTask(project, pending.taskId, pending.agentId));
+      return;
+    }
+    if (pending.kind === "release-task") {
+      commit(releaseTask(project, pending.taskId));
+      return;
+    }
+    commit(handoffTask(project, pending.taskId, pending.agentId));
+  }
+
+  function undoLast() {
+    if (!undo) return;
+    setProjects(undo.projects);
+    setSettledNote(null);
+    setStatusMessage(`Undid the last change. ${undo.announcement}`);
+    setUndo(null);
   }
 
   function startAgent() {
@@ -139,14 +187,20 @@ export default function Ui() {
 
   function applyPlan(index: number) {
     if (!project) return;
+    const message = project.chat[index];
+    if (!message || message.type !== "agent") return;
+    const block = message.blocks.find((item) => item.kind === "planChange");
+    if (!block || block.kind !== "planChange" || block.change.applied) return;
+    setUndo({ announcement: "Applied the plan change.", projects });
+    setStatusMessage("Applied the plan change. The task list now includes that edit.");
     patch(project.id, (current) => {
-      const message = current.chat[index];
-      if (!message || message.type !== "agent") return current;
-      const block = message.blocks.find((item) => item.kind === "planChange");
-      if (!block || block.kind !== "planChange" || block.change.applied) return current;
+      const currentMessage = current.chat[index];
+      if (!currentMessage || currentMessage.type !== "agent") return current;
+      const currentBlock = currentMessage.blocks.find((item) => item.kind === "planChange");
+      if (!currentBlock || currentBlock.kind !== "planChange" || currentBlock.change.applied) return current;
       return {
         ...current,
-        tasks: applyChange(current.tasks, block.change),
+        tasks: applyChange(current.tasks, currentBlock.change),
         chat: current.chat.map((item, itemIndex) =>
           itemIndex === index && item.type === "agent"
             ? {
@@ -163,6 +217,10 @@ export default function Ui() {
 
   function discardPlan(index: number) {
     if (!project) return;
+    const message = project.chat[index];
+    if (!message || message.type !== "agent") return;
+    setUndo({ announcement: "Discarded the plan change.", projects });
+    setStatusMessage("Discarded the plan change. The task list is unchanged.");
     patch(project.id, (current) => ({
       ...current,
       chat: current.chat.filter((_, itemIndex) => itemIndex !== index),
@@ -180,42 +238,6 @@ export default function Ui() {
     }
   }
 
-  function takeTask(taskId: string) {
-    if (!project || !chatAgentId) return;
-    patch(project.id, (current) => ({
-      ...current,
-      tasks: current.tasks.map((task) =>
-        task.id === taskId ? { ...task, ownerAgentId: chatAgentId, status: task.status === "done" ? "done" : "in_progress" } : task,
-      ),
-      people: current.people.map((person) => ({
-        ...person,
-        agents: person.agents.map((agent) => (agent.id === chatAgentId ? { ...agent, taskId, status: "active" } : agent)),
-      })),
-    }));
-  }
-
-  function releaseTask(taskId: string) {
-    if (!project) return;
-    patch(project.id, (current) => ({
-      ...current,
-      tasks: current.tasks.map((task) =>
-        task.id === taskId ? { ...task, ownerAgentId: undefined, status: "waiting" } : task,
-      ),
-    }));
-  }
-
-  function handTask(taskId: string, agentId: string) {
-    if (!project) return;
-    patch(project.id, (current) => ({
-      ...current,
-      tasks: current.tasks.map((task) => (task.id === taskId ? { ...task, ownerAgentId: agentId } : task)),
-      people: current.people.map((person) => ({
-        ...person,
-        agents: person.agents.map((agent) => (agent.id === agentId ? { ...agent, taskId, status: "active" } : agent)),
-      })),
-    }));
-  }
-
   function saveDoc() {
     if (!project || !docPath) return;
     patch(project.id, (current) => ({
@@ -227,14 +249,43 @@ export default function Ui() {
     setDocSaved(docDraft);
   }
 
+  const feedback = undo?.announcement ?? statusMessage;
+
   return (
-    <div className={`ws-root ws-sans ${theme === "dark" ? "t-dark" : "t-light"}`}>
-      <Chrome
-        theme={theme}
-        onToggleTheme={() => setTheme((current) => (current === "light" ? "dark" : "light"))}
-        repo={project?.name}
-        onProjects={project ? () => setOpenId(null) : undefined}
-      />
+    <div className="ws-root ws-sans t-light">
+      <Chrome repo={project?.name} onProjects={project ? () => setOpenId(null) : undefined} />
+      {feedback ? (
+        <div
+          role="status"
+          aria-live="polite"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 12,
+            flexWrap: "wrap",
+            padding: "8px 16px",
+            borderBottom: "1px solid var(--line)",
+            background: "var(--panel)",
+            color: "var(--fg)",
+            fontSize: 13,
+            lineHeight: 1.45,
+          }}
+        >
+          <span style={{ flex: "1 1 240px" }}>{feedback}</span>
+          {undo ? (
+            <>
+              <button type="button" onClick={undoLast} style={{ height: 32, borderRadius: 999, border: "1px solid var(--btn)", background: "var(--btn)", color: "var(--on-btn)", padding: "0 14px", fontWeight: 500 }}>
+                Undo
+              </button>
+              <button type="button" onClick={() => setUndo(null)} style={{ height: 32, borderRadius: 999, border: "1px solid var(--border-strong)", background: "var(--panel)", color: "var(--fg)", padding: "0 14px", fontWeight: 500 }}>
+                Dismiss
+              </button>
+            </>
+          ) : null}
+        </div>
+      ) : (
+        <div className="sr-only" role="status" aria-live="polite" />
+      )}
       {project === null ? (
         <ProjectsScreen projects={projects} onOpen={openProject} />
       ) : (
@@ -276,9 +327,8 @@ export default function Ui() {
               attachedTaskId={attachedTaskId}
               onApplyPlan={applyPlan}
               onDiscardPlan={discardPlan}
-              conflict={conflict}
               settledNote={settledNote}
-              onSettle={settle}
+              onSettle={requestSettle}
               selectedTaskId={selectedTaskId}
               onSelectTask={setSelectedTaskId}
             />
@@ -288,54 +338,26 @@ export default function Ui() {
               project={project}
               canAct={Boolean(project.people.find((person) => person.isYou)?.agents.length)}
               selectedTaskId={selectedTaskId}
-              onTake={takeTask}
-              onRelease={releaseTask}
-              onHand={handTask}
+              onTake={requestTake}
+              onRelease={requestRelease}
+              onHand={requestHandoff}
               onEdit={editTask}
               onOpenGraph={() => setTab("graph")}
             />
           </div>
         </div>
       )}
+      {pending ? (
+        <ConfirmDialog
+          title={pending.copy.title}
+          body={pending.copy.body}
+          confirmLabel={pending.copy.confirmLabel}
+          onConfirm={confirmPending}
+          onCancel={() => setPending(null)}
+        />
+      ) : null}
     </div>
   );
-}
-
-function conflictFor(project: Project | null, chatAgentId: string | null) {
-  if (!project || !chatAgentId) return null;
-  const you = findAgent(project, chatAgentId);
-  if (!you) return null;
-  const shared = sharedPaths(project);
-  for (const claim of you.agent.claims) {
-    if (claim.kind === "expired" || !shared.has(claim.path)) continue;
-    const other = allAgents(project).find(
-      (row) => row.agent.id !== you.agent.id && row.agent.claims.some((item) => item.path === claim.path && item.kind !== "expired"),
-    );
-    if (!other) continue;
-    const otherClaim = other.agent.claims.find((item) => item.path === claim.path && item.kind !== "expired");
-    return {
-      path: claim.path,
-      youSince: claim.since,
-      otherName: other.person.short,
-      otherHarness: other.agent.harness,
-      otherSince: otherClaim?.since ?? "",
-    };
-  }
-  return null;
-}
-
-function settleAgent(agent: Agent, path: string, action: "take" | "leave" | "lock", isYou: boolean): Agent {
-  if (isYou && action === "leave") {
-    return { ...agent, claims: agent.claims.filter((claim) => claim.path !== path) };
-  }
-  if (!isYou && action !== "leave") {
-    return { ...agent, claims: agent.claims.filter((claim) => claim.path !== path) };
-  }
-  if (isYou && action === "lock") {
-    const rest = agent.claims.filter((claim) => claim.path !== path);
-    return { ...agent, claims: [...rest, { path, kind: "lock", since: "Just now" }] };
-  }
-  return agent;
 }
 
 function proposalFor(task: Project["tasks"][number]): PlanChange {

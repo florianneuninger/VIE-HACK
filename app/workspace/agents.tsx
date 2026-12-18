@@ -3,7 +3,7 @@
 import { useState, type CSSProperties } from "react";
 import { allAgents, claimBadge, sharedPaths } from "@/src/workspace/derive";
 import type { Agent, Harness, Person } from "@/src/workspace/types";
-import { Avatar, Badge, Mark, StatusDot, primaryButton, quietButton } from "./bits";
+import { Avatar, Badge, Mark, StatusPill, primaryButton, quietButton } from "./bits";
 
 const harnesses: Harness[] = ["Claude Code", "Codex", "Grok Build"];
 
@@ -114,7 +114,7 @@ function PersonHeader({ person }: { person: Person }) {
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "0 2px" }}>
       <Avatar initials={person.initials} avatar={person.avatar} />
-      <span style={{ fontSize: 13, fontWeight: 600, color: "var(--fg)" }}>{person.name}</span>
+      <span style={{ fontSize: 13, fontWeight: 500, color: "var(--fg)" }}>{person.name}</span>
       {person.isYou ? <span style={youTag}>You</span> : null}
       <span style={{ marginLeft: "auto", fontSize: 11.5, color: "var(--fg3)", whiteSpace: "nowrap" }}>{personMeta(person)}</span>
     </div>
@@ -177,22 +177,20 @@ function StarterForm(props: {
 
 function AgentCard(props: { agent: Agent; inChat: boolean; shared: Set<string>; onSelect: () => void }) {
   const { agent, inChat, shared, onSelect } = props;
+  const [open, setOpen] = useState(false);
   const active = agent.status === "active";
+  const ranked = agent.claims.map((claim) => ({ claim, kind: claimBadge(claim.path, claim.kind, shared) }));
+  const overlaps = ranked.filter((item) => item.kind === "shared");
+  const extras = ranked.filter((item) => item.kind !== "shared");
+  const hasDetails = extras.length > 0 || agent.subagents.length > 0;
   return (
-    <button
-      type="button"
-      onClick={onSelect}
-      aria-pressed={inChat}
+    <div
       style={{
         width: "100%",
-        margin: 0,
-        textAlign: "left",
-        font: "inherit",
-        cursor: "pointer",
+        boxSizing: "border-box",
         background: "var(--panel)",
         border: inChat ? "1px solid var(--accent)" : "1px solid var(--line)",
-        boxShadow: inChat ? "0 0 0 3px var(--accent-bg)" : "var(--shadow)",
-        borderRadius: 6,
+        borderRadius: 12,
         padding: "9px 10px",
         display: "flex",
         flexDirection: "column",
@@ -200,115 +198,96 @@ function AgentCard(props: { agent: Agent; inChat: boolean; shared: Set<string>; 
         color: "inherit",
       }}
     >
-      <div style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0, flexWrap: "wrap" }}>
-        <Mark harness={agent.harness} size={20} />
-        <span style={{ fontSize: 13, fontWeight: 600, color: "var(--fg)", whiteSpace: "nowrap" }}>{agent.label}</span>
-        {agent.taskId ? (
-          <span
-            className="ws-mono"
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              height: 18,
-              boxSizing: "border-box",
-              padding: "0 5px",
-              fontSize: 10.5,
-              fontWeight: 600,
-              color: "var(--fg2)",
-              border: "1px solid var(--line)",
-              borderRadius: 3,
-              background: "var(--panel2)",
-            }}
-          >
-            {agent.taskId}
+      <button
+        type="button"
+        onClick={onSelect}
+        aria-pressed={inChat}
+        style={{
+          width: "100%",
+          margin: 0,
+          padding: 0,
+          textAlign: "left",
+          font: "inherit",
+          cursor: "pointer",
+          background: "transparent",
+          border: 0,
+          color: "inherit",
+          display: "flex",
+          flexDirection: "column",
+          gap: 7,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0, flexWrap: "wrap" }}>
+          <Mark harness={agent.harness} size={20} />
+          <span style={{ fontSize: 13, fontWeight: 500, color: "var(--fg)", whiteSpace: "nowrap" }}>{agent.label}</span>
+          {agent.taskId ? (
+            <span className="ws-mono" style={{ display: "inline-flex", alignItems: "center", height: 18, boxSizing: "border-box", padding: "0 5px", fontSize: 11, fontWeight: 500, color: "var(--fg2)", border: "1px solid var(--line)", borderRadius: 999, background: "var(--panel2)" }}>
+              {agent.taskId}
+            </span>
+          ) : (
+            <span style={{ fontSize: 12, color: "var(--fg3)" }}>No task</span>
+          )}
+          <span style={{ marginLeft: "auto" }}>
+            <StatusPill tone={active ? "active" : "idle"}>{active ? "Active" : agent.idleLabel ?? "Idle"}</StatusPill>
           </span>
-        ) : (
-          <span style={{ fontSize: 11, color: "var(--fg3)" }}>No task</span>
-        )}
-        <span
-          style={{
-            marginLeft: "auto",
-            display: "inline-flex",
-            alignItems: "center",
-            gap: 5,
-            fontSize: 11.5,
-            fontWeight: active ? 500 : 400,
-            color: active ? "var(--ok-fg)" : "var(--fg3)",
-            whiteSpace: "nowrap",
-          }}
-        >
-          <StatusDot status={agent.status} />
-          {active ? "Active" : agent.idleLabel ?? "Idle"}
-        </span>
-      </div>
-      <div style={{ display: "flex", alignItems: "center", gap: 5, minWidth: 0, color: "var(--fg2)" }}>
-        <BranchIcon />
-        <span className="ws-mono" style={{ fontSize: 11, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          {agent.branch}
-        </span>
-        {inChat ? (
-          <span style={{ marginLeft: "auto", fontSize: 11, fontWeight: 600, color: "var(--accent)", whiteSpace: "nowrap" }}>In chat</span>
-        ) : null}
-      </div>
-      {agent.claims.length > 0 ? (
-        <ul style={{ listStyle: "none", margin: 0, padding: "6px 0 0", borderTop: "1px solid var(--line2)", display: "flex", flexDirection: "column", gap: 1 }}>
-          {agent.claims.map((claim) => {
-            const kind = claimBadge(claim.path, claim.kind, shared);
-            const { dir, file } = splitPath(claim.path);
-            return (
-              <li
-                key={`${claim.path}-${claim.since}`}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 8,
-                  minHeight: 22,
-                  padding: "0 5px",
-                  margin: "0 -5px",
-                  borderRadius: 3,
-                  background: kind === "shared" ? "var(--conf-bg)" : "transparent",
-                }}
-              >
-                <span className="ws-mono" style={{ flex: 1, minWidth: 0, fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                  {dir ? <span style={{ color: "var(--fg3)" }}>{dir}</span> : null}
-                  <span style={{ color: "var(--fg)", fontWeight: 600 }}>{file}</span>
-                  {claim.viaSubagent ? (
-                    <span style={{ color: "var(--fg3)", fontWeight: 400 }}> · via {claim.viaSubagent}</span>
-                  ) : null}
-                </span>
-                <Badge kind={kind} />
-              </li>
-            );
-          })}
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 5, minWidth: 0, color: "var(--fg2)" }}>
+          <BranchIcon />
+          <span className="ws-mono" style={{ fontSize: 12, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {agent.branch}
+          </span>
+          {inChat ? <span style={{ marginLeft: "auto", fontSize: 12, fontWeight: 500, color: "var(--fg)", whiteSpace: "nowrap" }}>In this work</span> : null}
+        </div>
+      </button>
+      {overlaps.length > 0 ? (
+        <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 4 }}>
+          {overlaps.map(({ claim, kind }) => (
+            <ClaimLine key={`${claim.path}-${claim.since}`} path={claim.path} kind={kind} via={claim.viaSubagent} />
+          ))}
         </ul>
       ) : null}
-      {agent.subagents.length > 0 ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-          <span style={{ fontSize: 11, fontWeight: 500, color: "var(--fg3)" }}>Subagents · {agent.subagents.length}</span>
-          <ul style={{ listStyle: "none", margin: "0 0 0 5px", padding: "0 0 0 12px", borderLeft: "1px solid var(--dash)" }}>
-            {agent.subagents.map((subagent) => (
-              <li key={subagent.name} style={{ position: "relative", display: "flex", alignItems: "center", gap: 6, minHeight: 22, fontSize: 11.5 }}>
-                <span aria-hidden style={{ position: "absolute", left: -12, top: 11, width: 9, height: 1, background: "var(--dash)" }} />
-                <span className="ws-mono" style={{ fontSize: 11, color: "var(--fg)" }}>{subagent.name}</span>
-                <span
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 4,
-                    color: subagent.status === "running" ? "var(--accent)" : "var(--fg3)",
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  <StatusDot status={subagent.status} />
-                  {subagent.status}
-                </span>
-                <span style={{ flex: 1, minWidth: 0, color: "var(--fg3)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{subagent.note}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+      {hasDetails ? (
+        <button type="button" aria-expanded={open} onClick={() => setOpen((current) => !current)} style={{ ...quietButton, height: 28, padding: "0 12px", fontSize: 13, alignSelf: "flex-start" }}>
+          {open ? "Hide details" : `Details · ${extras.length} ${extras.length === 1 ? "claim" : "claims"} · ${agent.subagents.length} ${agent.subagents.length === 1 ? "subagent" : "subagents"}`}
+        </button>
       ) : null}
-    </button>
+      {open ? (
+        <>
+          {extras.length > 0 ? (
+            <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 4 }}>
+              {extras.map(({ claim, kind }) => (
+                <ClaimLine key={`${claim.path}-${claim.since}`} path={claim.path} kind={kind} via={claim.viaSubagent} />
+              ))}
+            </ul>
+          ) : null}
+          {agent.subagents.length > 0 ? (
+            <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 4 }}>
+              {agent.subagents.map((subagent) => (
+                <li key={subagent.name} style={{ display: "flex", alignItems: "center", gap: 6, minHeight: 22, fontSize: 12 }}>
+                  <span className="ws-mono" style={{ color: "var(--fg)" }}>{subagent.name}</span>
+                  <StatusPill tone={subagent.status === "running" ? "active" : "done"}>{subagent.status === "running" ? "Running" : "Done"}</StatusPill>
+                  <span style={{ flex: 1, minWidth: 0, color: "var(--fg3)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{subagent.note}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+function ClaimLine({ path, kind, via }: { path: string; kind: ReturnType<typeof claimBadge>; via?: string }) {
+  const { dir, file } = splitPath(path);
+  return (
+    <li style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 22, padding: "2px 4px", borderRadius: 8, background: kind === "shared" ? "var(--conf-bg)" : "transparent" }}>
+      <span className="ws-mono" style={{ flex: 1, minWidth: 0, fontSize: 12, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+        {dir ? <span style={{ color: "var(--fg3)" }}>{dir}</span> : null}
+        <span style={{ color: "var(--fg)", fontWeight: 500 }}>{file}</span>
+        {via ? <span style={{ color: "var(--fg3)", fontWeight: 400 }}> · via {via}</span> : null}
+      </span>
+      <Badge kind={kind} />
+    </li>
   );
 }
 
@@ -364,12 +343,12 @@ const headerRow: CSSProperties = {
   minHeight: 24,
 };
 
-const titleStyle: CSSProperties = { margin: 0, fontSize: 13, fontWeight: 600, color: "var(--fg)" };
+const titleStyle: CSSProperties = { margin: 0, fontSize: 13, fontWeight: 500, color: "var(--fg)" };
 const metaStyle: CSSProperties = { fontSize: 12, color: "var(--fg3)", whiteSpace: "nowrap" };
 const personSection: CSSProperties = { display: "flex", flexDirection: "column", gap: 6 };
 const youTag: CSSProperties = {
   fontSize: 11,
-  fontWeight: 600,
+  fontWeight: 500,
   color: "var(--accent)",
   background: "var(--accent-bg)",
   padding: "1px 6px",
@@ -377,7 +356,7 @@ const youTag: CSSProperties = {
 };
 const kickerStyle: CSSProperties = {
   fontSize: 11,
-  fontWeight: 600,
+  fontWeight: 500,
   letterSpacing: "0.06em",
   textTransform: "uppercase",
   color: "var(--fg3)",
@@ -390,7 +369,6 @@ const starterPanel: CSSProperties = {
   display: "flex",
   flexDirection: "column",
   gap: 12,
-  boxShadow: "var(--shadow)",
 };
 const anotherButton: CSSProperties = {
   ...quietButton,

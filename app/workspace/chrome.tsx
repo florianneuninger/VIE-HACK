@@ -1,16 +1,14 @@
 "use client";
 
 export function Chrome(props: {
-  theme: "light" | "dark";
-  onToggleTheme: () => void;
   repo?: string;
   onProjects?: () => void;
 }) {
-  const { theme, onToggleTheme, repo, onProjects } = props;
+  const { repo, onProjects } = props;
 
   return (
     <header
-      className={`ws-sans t-${theme}`}
+      className="ws-sans t-light"
       style={{
         height: 44,
         flex: "0 0 auto",
@@ -38,7 +36,7 @@ export function Chrome(props: {
           alignItems: "center",
           gap: 8,
           fontSize: 13,
-          fontWeight: 600,
+          fontWeight: 500,
           color: "var(--fg2)",
           whiteSpace: "nowrap",
         }}
@@ -95,7 +93,7 @@ export function Chrome(props: {
             style={{
               margin: 0,
               fontSize: 13,
-              fontWeight: 600,
+              fontWeight: 500,
               color: "var(--fg)",
               whiteSpace: "nowrap",
               overflow: "hidden",
@@ -106,27 +104,17 @@ export function Chrome(props: {
           </h1>
         </nav>
       ) : null}
-      <button
-        type="button"
-        className="ws-chrome-btn"
-        onClick={onToggleTheme}
+      <p
         style={{
-          marginLeft: "auto",
-          height: 28,
+          margin: "0 0 0 auto",
           flex: "0 0 auto",
-          borderRadius: 5,
-          border: "1px solid var(--line)",
-          background: "var(--panel)",
-          color: "var(--fg)",
-          padding: "0 8px",
           fontSize: 12,
-          fontWeight: 500,
-          fontFamily: "inherit",
-          cursor: "pointer",
+          lineHeight: 1.4,
+          color: "var(--fg3)",
         }}
       >
-        {theme === "light" ? "Dark" : "Light"}
-      </button>
+        Sample data · not connected
+      </p>
     </header>
   );
 }

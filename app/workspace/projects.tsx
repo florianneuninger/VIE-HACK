@@ -1,8 +1,9 @@
 "use client";
 
 import type { CSSProperties } from "react";
+import { sharedPaths } from "@/src/workspace/derive";
 import type { Person, Project } from "@/src/workspace/types";
-import { Avatar } from "./bits";
+import { Avatar, StatusPill } from "./bits";
 
 export function ProjectsScreen(props: { projects: Project[]; onOpen: (id: string) => void }) {
   const { projects, onOpen } = props;
@@ -32,7 +33,7 @@ export function ProjectsScreen(props: { projects: Project[]; onOpen: (id: string
               margin: 0,
               fontSize: 28,
               lineHeight: "34px",
-              fontWeight: 600,
+              fontWeight: 500,
               letterSpacing: "-0.02em",
               color: "var(--fg)",
             }}
@@ -49,8 +50,7 @@ export function ProjectsScreen(props: { projects: Project[]; onOpen: (id: string
             overflowX: "auto",
             background: "var(--panel)",
             border: "1px solid var(--line)",
-            borderRadius: 8,
-            boxShadow: "var(--shadow)",
+            borderRadius: 16,
           }}
         >
           <table
@@ -80,6 +80,7 @@ export function ProjectsScreen(props: { projects: Project[]; onOpen: (id: string
                 const last = index === projects.length - 1;
                 const { active, total } = totals(project);
                 const people = project.people.filter((person) => person.agents.length > 0);
+                const overlaps = sharedPaths(project).size;
                 return (
                   <tr
                     key={project.id}
@@ -97,10 +98,13 @@ export function ProjectsScreen(props: { projects: Project[]; onOpen: (id: string
                       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                         <FolderMark />
                         <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
-                          <span style={{ fontSize: 14, fontWeight: 600, color: "var(--fg)" }}>{project.name}</span>
-                          <span className="ws-mono" style={{ fontSize: 11.5, color: "var(--fg3)" }}>
+                          <span style={{ fontSize: 14, fontWeight: 500, color: "var(--fg)" }}>{project.name}</span>
+                          <span className="ws-mono" style={{ fontSize: 12, color: "var(--fg3)" }}>
                             {project.path}
                           </span>
+                          <span style={{ fontSize: 13, color: "var(--fg2)" }}>Now · {project.now}</span>
+                          <span style={{ fontSize: 13, color: "var(--fg3)" }}>Next · {project.next}</span>
+                          {overlaps > 0 ? <StatusPill tone="overlap">{overlaps === 1 ? "1 overlap" : `${overlaps} overlaps`}</StatusPill> : null}
                         </div>
                       </div>
                     </th>
@@ -185,11 +189,11 @@ function PersonChip({ person }: { person: Person }) {
       }}
     >
       <Avatar initials={person.initials} avatar={person.avatar} size={22} />
-      <span style={{ fontSize: 12.5, fontWeight: 600, color: busy ? "var(--fg)" : "var(--fg2)" }}>
+      <span style={{ fontSize: 12.5, fontWeight: 500, color: busy ? "var(--fg)" : "var(--fg2)" }}>
         {person.isYou ? "You" : person.short}
       </span>
       <span style={{ fontSize: 12, color: "var(--fg3)" }}>{harnessLine(person)}</span>
-      <Dot on={busy} />
+      <StatusPill tone={busy ? "active" : "idle"}>{busy ? "Active" : "Idle"}</StatusPill>
       {person.agents.length > 1 ? (
         <span style={{ fontSize: 12, color: "var(--fg2)", fontVariantNumeric: "tabular-nums" }}>
           {active} of {person.agents.length}
@@ -228,7 +232,7 @@ function Dot({ on }: { on: boolean }) {
         boxSizing: "border-box",
         background: on ? "var(--ok)" : "transparent",
         border: on ? 0 : "1.5px solid var(--fg3)",
-        boxShadow: on ? "0 0 0 3px var(--ok-ring)" : "none",
+        boxShadow: "none",
         display: "inline-block",
         flex: "0 0 auto",
       }}
@@ -326,7 +330,7 @@ function plural(count: number, word: string): string {
 const headCell: CSSProperties = {
   padding: "11px 20px",
   fontSize: 11,
-  fontWeight: 600,
+  fontWeight: 500,
   letterSpacing: "0.06em",
   textTransform: "uppercase",
   color: "var(--fg3)",
@@ -347,7 +351,7 @@ function bodyCell(last: boolean): CSSProperties {
 
 const countStrong: CSSProperties = {
   fontSize: 20,
-  fontWeight: 600,
+  fontWeight: 500,
   letterSpacing: "-0.01em",
   color: "var(--fg)",
   fontVariantNumeric: "tabular-nums",
