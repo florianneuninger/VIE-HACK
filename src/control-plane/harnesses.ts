@@ -286,7 +286,8 @@ export function sessionArgv(harness: HarnessInfo, input: SessionInput): string[]
       "mcp__vie__*",
       "--append-system-prompt",
       agentRules(input),
-      ...task,
+      // `--` ends the flags, so the task is never read as another allowed tool.
+      ...(task.length > 0 ? ["--", ...task] : []),
     ];
   }
   if (harness.kind === "codex") {
