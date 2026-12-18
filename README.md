@@ -43,6 +43,8 @@ The window loads `/workspace` from a server on a free `127.0.0.1` port, so nothi
 
 State is shared with `npm run dev`: the board is `~/.vie/vie-hack/control-plane.json`, the write token `~/.vie/vie-hack/token`, agent worktrees `~/.vie/vie-hack/worktrees/`. The server log is `~/.vie/vie-hack/logs/desktop-server.log` (**File › Open server log**). If the server does not start, the window shows the last lines of that log, with **Try again**.
 
+`npm run desktop:pack` makes `dist-desktop/VIE HACK.app` (macOS, about a second, ad-hoc signed for this machine). Add `-- --install` to copy it to `~/Applications`. The .app holds only the Electron shell and runs the workspace from the checkout it was packed in, so keep the checkout where it is, and pack again if you move it.
+
 The product name is TBD, so the window and menu say VIE HACK.
 
 ## Sample / Beispiel
