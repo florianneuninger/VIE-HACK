@@ -249,10 +249,11 @@ describe("the running program", { concurrency: 1 }, () => {
       const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
       const home = await page.goto(`${server.baseUrl}/`);
       assert.equal(home?.status(), 200);
-      await page.getByText("VIE-HACK").first().waitFor();
+      await page.getByText("VIE HACK").first().waitFor();
       const workspace = await page.goto(`${server.baseUrl}/workspace`);
       assert.equal(workspace?.status(), 200);
       await page.getByText("VIE-HACK").first().click();
+      await page.getByRole("tab", { name: "Plan & Claims" }).click();
       await page.getByRole("button", { name: "Take task" }).first().waitFor();
     } finally {
       await browser.close();
@@ -265,6 +266,7 @@ describe("the running program", { concurrency: 1 }, () => {
       const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
       await page.goto(`${server.baseUrl}/workspace`);
       await page.getByText("VIE-HACK").first().click();
+      await page.getByRole("tab", { name: "Plan & Claims" }).click();
       const card = page
         .locator("div, li, article, section")
         .filter({ hasText: marker })

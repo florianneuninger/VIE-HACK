@@ -15,8 +15,10 @@ export function PlanColumn(props: {
   onHand: (taskId: string, agentId: string) => void;
   onEdit: (taskId: string) => void;
   onOpenGraph: () => void;
+  variant?: "column" | "page";
+  currentTaskId?: string | null;
 }) {
-  const { project, canAct, selectedTaskId, onTake, onRelease, onHand, onEdit, onOpenGraph } = props;
+  const { project, canAct, selectedTaskId, onTake, onRelease, onHand, onEdit, onOpenGraph, variant = "column", currentTaskId } = props;
   const counts = openTaskCount(project.tasks);
   const planStages = stages(project.tasks);
   const byId = new Map(project.tasks.map((task) => [task.id, task]));
@@ -31,7 +33,7 @@ export function PlanColumn(props: {
   const firstOpen = planStages.find((stage) => stage.state !== "done");
 
   return (
-    <aside aria-label="Plan" className="ws-sans ws-pane" style={columnStyle}>
+    <aside aria-label="Plan" className="ws-sans ws-pane" style={variant === "page" ? pageStyle : columnStyle}>
       <div style={headerRow}>
         <h2 style={titleStyle}>Plan</h2>
         <span style={{ fontSize: 12, color: "var(--fg3)", whiteSpace: "nowrap" }}>{meta}</span>
@@ -106,7 +108,7 @@ export function PlanColumn(props: {
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
-                    fontSize: 10,
+                    fontSize: 12,
                     fontWeight: 500,
                     color: marker,
                   }}
@@ -152,7 +154,7 @@ export function PlanColumn(props: {
                         }}
                       >
                         <TaskGlyph status="done" size={12} />
-                        <span className="ws-mono" style={{ fontSize: 11, color: "var(--fg3)" }}>{task.id}</span>
+                        <span className="ws-mono" style={{ fontSize: 12, fontWeight: 600, color: "var(--fg2)" }}>{task.id}</span>
                         {shortTitle(task.title)}
                       </span>
                     ))}
@@ -166,6 +168,7 @@ export function PlanColumn(props: {
                           task={task}
                           byId={byId}
                           selected={task.id === selectedTaskId}
+                          current={task.id === currentTaskId}
                           yours={task.ownerAgentId !== undefined && yourAgentIds.has(task.ownerAgentId)}
                           canAct={canAct}
                           yourAgents={yourAgents}
@@ -193,6 +196,7 @@ function TaskCard(props: {
   task: Task;
   byId: Map<string, Task>;
   selected: boolean;
+  current?: boolean;
   yours: boolean;
   canAct: boolean;
   yourAgents: import("@/src/workspace/types").Agent[];
@@ -202,7 +206,7 @@ function TaskCard(props: {
   onHand: (taskId: string, agentId: string) => void;
   onEdit: (taskId: string) => void;
 }) {
-  const { task, byId, selected, yours, canAct, yourAgents, project, onTake, onRelease, onHand, onEdit } = props;
+  const { task, byId, selected, current, yours, canAct, yourAgents, project, onTake, onRelease, onHand, onEdit } = props;
   const owner = findAgent(project, task.ownerAgentId);
   const unassigned = !task.ownerAgentId;
   const handOptions = yourAgents.filter((agent) => agent.id !== task.ownerAgentId);
@@ -224,10 +228,10 @@ function TaskCard(props: {
       <div style={{ display: "flex", alignItems: "flex-start", gap: 7 }}>
         <span style={{ display: "inline-flex", alignItems: "center", gap: 5, paddingTop: 1, flex: "0 0 auto" }}>
           <TaskGlyph status={task.status} size={15} />
-          <span style={{ fontSize: 11.5, fontWeight: 500, color: statusColor(task.status), whiteSpace: "nowrap" }}>{word}</span>
+          <span style={{ fontSize: 13, fontWeight: 700, color: statusColor(task.status), whiteSpace: "nowrap" }}>{current ? `Current · ${word}` : word}</span>
         </span>
         <p style={{ margin: 0, flex: 1, minWidth: 0, fontSize: 13, fontWeight: 500, lineHeight: "17px", color: "var(--fg)" }}>
-          <span className="ws-mono" style={{ fontSize: 11, color: "var(--fg3)", marginRight: 5 }}>{task.id}</span>
+          <span className="ws-mono" style={{ fontSize: 13, fontWeight: 600, color: "var(--fg2)", marginRight: 8 }}>{task.id}</span>
           {task.title}
         </p>
       </div>
@@ -280,7 +284,7 @@ function TaskCard(props: {
       </div>
       <Disclosure label="Plan details">
         {task.needs.length > 0 ? (
-          <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap", fontSize: 11.5, color: "var(--fg3)", marginBottom: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 13, color: "var(--fg2)", marginBottom: 8 }}>
             Needs
             {task.needs.map((id) => {
               const dependency = byId.get(id);
@@ -292,13 +296,13 @@ function TaskCard(props: {
                     display: "inline-flex",
                     alignItems: "center",
                     gap: 3,
-                    height: 18,
+                    height: 24,
                     boxSizing: "border-box",
-                    padding: "0 5px 0 3px",
+                    padding: "0 6px",
                     border: "1px solid var(--line)",
-                    borderRadius: 3,
+                    borderRadius: 8,
                     background: "var(--panel2)",
-                    fontSize: 10.5,
+                    fontSize: 12,
                     fontWeight: 500,
                     color: "var(--fg2)",
                   }}
@@ -360,10 +364,10 @@ function actionButton(disabled: boolean, primary = false): CSSProperties {
   if (disabled) {
     return {
       ...quietButton,
-      height: 22,
-      padding: "0 7px",
-      borderRadius: 4,
-      fontSize: 11.5,
+      height: 32,
+      padding: "0 10px",
+      borderRadius: 8,
+      fontSize: 13,
       border: "1px solid var(--line2)",
       background: "transparent",
       color: "var(--fg3)",
@@ -373,10 +377,10 @@ function actionButton(disabled: boolean, primary = false): CSSProperties {
   const base = primary ? primaryButton : quietButton;
   return {
     ...base,
-    height: 22,
-    padding: "0 7px",
-    borderRadius: 4,
-    fontSize: 11.5,
+    height: 32,
+    padding: "0 10px",
+    borderRadius: 8,
+    fontSize: 13,
     cursor: "pointer",
   };
 }
@@ -394,10 +398,17 @@ const columnStyle: CSSProperties = {
   borderLeft: "1px solid var(--line)",
   display: "flex",
   flexDirection: "column",
-  gap: 12,
+  gap: 16,
   color: "var(--fg)",
-  fontSize: 13,
+  fontSize: 14,
   lineHeight: 1.45,
+};
+
+const pageStyle: CSSProperties = {
+  ...columnStyle,
+  borderLeft: 0,
+  background: "var(--bg)",
+  padding: 24,
 };
 
 const headerRow: CSSProperties = {
@@ -420,11 +431,11 @@ const goalsStyle: CSSProperties = {
 };
 
 const kicker: CSSProperties = {
-  fontSize: 11,
-  fontWeight: 500,
-  letterSpacing: "0.06em",
+  fontSize: 12,
+  fontWeight: 700,
+  letterSpacing: "0.04em",
   textTransform: "uppercase",
-  color: "var(--fg3)",
+  color: "var(--fg2)",
 };
 
 const emptyBox: CSSProperties = {

@@ -7,6 +7,7 @@ import { claimBadge, findAgent, sharedPaths, stages, statusWord } from "@/src/wo
 import type { ActivityRow, Agent, ChatItem, PlanChange, Project, Task, TaskStatus } from "@/src/workspace/types";
 import { Avatar, Badge, Mark, primaryButton, quietButton, StatusPill } from "./bits";
 import { Disclosure } from "./disclosure";
+import { EmptyState } from "./illustrations";
 
 const codeStyle: CSSProperties = {
   fontSize: 12,
@@ -23,7 +24,7 @@ const idStyle: CSSProperties = {
   height: 18,
   boxSizing: "border-box",
   padding: "0 5px",
-  fontSize: 10.5,
+  fontSize: 12,
   fontWeight: 500,
   color: "var(--fg2)",
   border: "1px solid var(--line)",
@@ -147,12 +148,7 @@ function CloseTab({ label, onClose }: { label: string; onClose: () => void }) {
 }
 
 function EmptyChat({ title, body }: { title: string; body: string }) {
-  return (
-    <div style={{ border: "1px dashed var(--dash)", borderRadius: 8, padding: "44px 24px", display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", gap: 8, background: "var(--panel2)" }}>
-      <h3 style={{ margin: 0, fontSize: 15, fontWeight: 500 }}>{title}</h3>
-      <p style={{ margin: 0, maxWidth: 420, fontSize: 13, lineHeight: 1.5, color: "var(--fg2)" }}>{body}</p>
-    </div>
-  );
+  return <EmptyState kind="agents" title={title} body={body} />;
 }
 
 function ConflictCard({ overlap, onSettle }: { overlap: FileOverlap; onSettle: (action: SettleAction, path: string) => void }) {
@@ -194,8 +190,9 @@ function ConflictCard({ overlap, onSettle }: { overlap: FileOverlap; onSettle: (
               whiteSpace: "normal",
             }}
           >
-            <span style={{ fontSize: 14, fontWeight: 500 }}>{item.title}</span>
-            <span style={{ fontSize: 12, lineHeight: 1.4, fontWeight: 400, color: "var(--fg2)" }}>{item.help}</span>
+            <span style={{ fontSize: 14, fontWeight: 700 }}>{item.title}</span>
+            <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.04em", textTransform: "uppercase", color: "var(--fg2)" }}>Consequence</span>
+            <span style={{ fontSize: 14, lineHeight: 1.4, fontWeight: 400, color: "var(--fg)" }}>{item.help}</span>
           </button>
         ))}
       </div>
@@ -261,7 +258,7 @@ function WorkStrip({ project, agent }: { project: Project; agent: Agent }) {
 
 function ClaimChip({ path, kind, via }: { path: string; kind: ReturnType<typeof claimBadge>; via?: string }) {
   return (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: 6, minHeight: 28, boxSizing: "border-box", padding: "2px 8px", border: "1px solid var(--line)", borderRadius: 999, background: "var(--panel)", maxWidth: "100%" }}>
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 8, minHeight: 28, boxSizing: "border-box", maxWidth: "100%", fontSize: 14 }}>
       <span className="ws-mono" style={{ fontSize: 12, overflow: "hidden", textOverflow: "ellipsis" }}>{path}</span>
       <Badge kind={kind} />
       {via ? <span style={{ fontSize: 12, color: "var(--fg3)" }}>via {via}</span> : null}
@@ -314,32 +311,26 @@ function visibleBlocks(item: ChatItem) {
   });
 }
 
-function ActivityList({ rows, showRoutine }: { rows: ActivityRow[]; showRoutine: boolean }) {
+function ActivityRows({ rows }: { rows: ActivityRow[] }) {
   const [openDiff, setOpenDiff] = useState<string | null>(null);
-  const visible = showRoutine ? rows : rows.filter((row) => !isRoutineActivity(row.icon));
-  const hidden = rows.length - visible.length;
   return (
-    <div aria-label="Agent activity" style={{ border: "1px solid var(--line2)", borderRadius: 8, background: "var(--panel2)" }}>
-      {hidden > 0 ? (
-        <div style={{ padding: "6px 10px", fontSize: 12, color: "var(--fg2)" }}>
-          {hidden} routine {hidden === 1 ? "update" : "updates"} hidden
-        </div>
-      ) : null}
-      {visible.map((row, rowIndex) => {
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      {rows.map((row, rowIndex) => {
         const stat = diffStat(row.meta);
         const key = `${row.icon}-${row.text}-${rowIndex}`;
         const open = openDiff === key;
         return (
-          <div key={key} style={{ display: "flex", flexDirection: "column", gap: 4, padding: "6px 10px", borderTop: rowIndex === 0 && hidden === 0 ? 0 : "1px solid var(--line2)", fontSize: 12, color: "var(--fg2)" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <span className="ws-mono" style={{ width: 68, flex: "0 0 auto", fontSize: 11, color: "var(--fg3)" }}>{row.icon}</span>
+          <div key={key} style={{ display: "flex", flexDirection: "column", gap: 4, padding: "8px 0", borderTop: rowIndex === 0 ? 0 : "1px solid var(--line)", fontSize: 14, color: "var(--fg)" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <span className="ws-mono" style={{ minWidth: 72, flex: "0 0 auto", fontSize: 13, fontWeight: 600, color: "var(--fg2)" }}>{row.icon}</span>
               <span style={{ minWidth: 0 }}>{row.text}</span>
               {stat ? (
                 <button
                   type="button"
                   aria-expanded={open}
+                  aria-controls={`${key}-diff`}
                   onClick={() => setOpenDiff(open ? null : key)}
-                  style={{ ...quietButton, marginLeft: "auto", height: 26, padding: "0 10px", fontSize: 12 }}
+                  style={{ ...quietButton, marginLeft: "auto", height: 32, padding: "0 10px", fontSize: 13 }}
                 >
                   {open ? "Hide changes" : `Changes +${stat.added} −${stat.removed}`}
                 </button>
@@ -348,7 +339,7 @@ function ActivityList({ rows, showRoutine }: { rows: ActivityRow[]; showRoutine:
               )}
             </div>
             {open && stat ? (
-              <p style={{ margin: 0, fontSize: 12, lineHeight: 1.45, color: "var(--fg2)" }}>
+              <p id={`${key}-diff`} style={{ margin: 0, fontSize: 14, lineHeight: 1.45, color: "var(--fg2)" }}>
                 Recorded line changes +{stat.added} −{stat.removed}. This sample has no patch to open.
               </p>
             ) : null}
@@ -359,7 +350,22 @@ function ActivityList({ rows, showRoutine }: { rows: ActivityRow[]; showRoutine:
   );
 }
 
-function ChatEntry({ item, index, project, showRoutine, onApplyPlan, onDiscardPlan }: { item: ChatItem; index: number; project: Project; showRoutine: boolean; onApplyPlan: (index: number) => void; onDiscardPlan: (index: number) => void }) {
+function ActivityList({ rows }: { rows: ActivityRow[] }) {
+  const routine = rows.filter((row) => isRoutineActivity(row.icon));
+  const notable = rows.filter((row) => !isRoutineActivity(row.icon));
+  return (
+    <div aria-label="Agent activity" style={{ border: "1px solid var(--line)", borderRadius: 8, background: "var(--panel2)", padding: "4px 12px 8px" }}>
+      {notable.length > 0 ? <ActivityRows rows={notable} /> : null}
+      {routine.length > 0 ? (
+        <Disclosure label={`Routine terminal lines · ${routine.length}`}>
+          <ActivityRows rows={routine} />
+        </Disclosure>
+      ) : null}
+    </div>
+  );
+}
+
+function ChatEntry({ item, index, project, onApplyPlan, onDiscardPlan }: { item: ChatItem; index: number; project: Project; onApplyPlan: (index: number) => void; onDiscardPlan: (index: number) => void }) {
   if (item.type === "system") {
     const text = item.text.includes(item.at) ? item.text : `${item.text} · ${item.at}`;
     return (
@@ -404,14 +410,14 @@ function ChatEntry({ item, index, project, showRoutine, onApplyPlan, onDiscardPl
             return <PlanChangeCard key={blockIndex} change={block.change} index={index} onApplyPlan={onApplyPlan} onDiscardPlan={onDiscardPlan} />;
           }
           if (block.kind !== "activity") return null;
-          return <ActivityList key={blockIndex} rows={block.rows} showRoutine={showRoutine} />;
+          return <ActivityList key={blockIndex} rows={block.rows} />;
         })}
       </div>
     </div>
   );
 }
 
-function Composer({ project, chatAgentId, draft, attachedTaskId, onDraft, onSend, onChatAgent }: { project: Project; chatAgentId: string | null; draft: string; attachedTaskId: string | null; onDraft: (text: string) => void; onSend: () => void; onChatAgent: (agentId: string) => void }) {
+export function ChatBar({ project, chatAgentId, draft, attachedTaskId, onDraft, onSend, onChatAgent }: { project: Project; chatAgentId: string | null; draft: string; attachedTaskId: string | null; onDraft: (text: string) => void; onSend: () => void; onChatAgent: (agentId: string) => void }) {
   const you = project.people.find((person) => person.isYou);
   const options = [...(you?.agents ?? [])];
   const current = findAgent(project, chatAgentId ?? undefined);
@@ -562,7 +568,7 @@ function TaskCard({ project, task, selected, onSelectTask }: { project: Project;
   );
 }
 
-function GraphView({ project, selectedTaskId, onSelectTask }: { project: Project; selectedTaskId: string | null; onSelectTask: (taskId: string) => void }) {
+export function GraphView({ project, selectedTaskId, onSelectTask }: { project: Project; selectedTaskId: string | null; onSelectTask: (taskId: string) => void }) {
   const columns = stages(project.tasks);
   const selected = project.tasks.find((task) => task.id === selectedTaskId) ?? null;
   const stage = selected ? columns.find((item) => item.tasks.some((task) => task.id === selected.id)) : undefined;
@@ -651,35 +657,35 @@ function TaskList({ title, project, tasks }: { title: string; project: Project; 
 }
 
 function ProjectStatusLine({ project, agent }: { project: Project; agent?: Agent }) {
-  const [showNext, setShowNext] = useState(false);
   const task = agent?.taskId ? project.tasks.find((item) => item.id === agent.taskId) : undefined;
   const active = agent?.status === "active";
+  const summary = agent
+    ? `${agent.label} is ${active ? "active" : "idle"}${task ? ` on ${task.title}` : ", with no task assigned"}.`
+    : "No agent selected.";
   return (
     <section aria-label="Project status" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      <p style={{ margin: 0, fontSize: 14, lineHeight: 1.45 }}>
-        <span style={{ fontWeight: 500 }}>Now · </span>
-        {project.now}
+      <p style={{ margin: 0, fontSize: 18, lineHeight: 1.4, fontWeight: 700, color: "var(--fg)" }}>{summary}</p>
+      <p style={{ margin: 0, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 14 }}>
+        {agent ? <StatusPill tone={active ? "active" : "idle"}>{active ? "Active" : agent.idleLabel ?? "Idle"}</StatusPill> : null}
+        <span>
+          <span style={{ fontWeight: 700 }}>Now. </span>
+          {project.now}
+        </span>
       </p>
-      <div>
-        <button type="button" aria-expanded={showNext} onClick={() => setShowNext((current) => !current)} style={{ ...quietButton, height: 28, padding: "0 12px", fontSize: 13 }}>
-          {showNext ? "Hide next step" : "Next step"}
-        </button>
-        {showNext ? (
-          <p style={{ margin: "8px 0 0", fontSize: 14, lineHeight: 1.45, color: "var(--fg2)" }}>
-            <span style={{ fontWeight: 500, color: "var(--fg)" }}>Next · </span>
-            {project.next}
-          </p>
-        ) : null}
-      </div>
-      {agent ? (
-        <p style={{ margin: 0, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 13 }}>
-          <StatusPill tone={active ? "active" : "idle"}>{active ? "Active" : agent.idleLabel ?? "Idle"}</StatusPill>
-          <span style={{ fontWeight: 500 }}>{agent.label}</span>
-          <span style={{ color: "var(--fg2)" }}>{task ? `${task.id} ${task.title}` : "No task"} · {agent.branch}</span>
+      <Disclosure label="Next and technical details">
+        <p style={{ margin: "0 0 8px", fontSize: 14, lineHeight: 1.45 }}>
+          <span style={{ fontWeight: 700 }}>Next. </span>
+          {project.next}
         </p>
-      ) : (
-        <p style={{ margin: 0, fontSize: 13, color: "var(--fg2)" }}>No agent selected</p>
-      )}
+        {agent ? (
+          <p className="ws-mono" style={{ margin: 0, fontSize: 13, lineHeight: 1.45, color: "var(--fg2)" }}>
+            Branch {agent.branch}
+            {task ? ` · ${task.id}` : ""}
+          </p>
+        ) : (
+          <p style={{ margin: 0, fontSize: 14, color: "var(--fg2)" }}>Pick an agent in the chat bar or in Details.</p>
+        )}
+      </Disclosure>
     </section>
   );
 }
@@ -739,16 +745,19 @@ export function MainColumn(props: {
   attachedTaskId: string | null; onApplyPlan: (index: number) => void; onDiscardPlan: (index: number) => void;
   settledNote: string | null; onSettle: (action: SettleAction, path: string) => void;
   selectedTaskId: string | null; onSelectTask: (taskId: string) => void;
+  showTabs?: boolean;
+  showChatbar?: boolean;
 }) {
   const { project, chatAgentId, tab, docPath, docDirty } = props;
-  const [showThread, setShowThread] = useState(false);
-  const [showRoutine, setShowRoutine] = useState(false);
+  const showTabs = props.showTabs !== false;
+  const showChatbar = props.showChatbar !== false;
   const [docsOpen, setDocsOpen] = useState(false);
   const chat = findAgent(project, chatAgentId ?? undefined);
   const you = project.people.find((person) => person.isYou);
   const anyAgents = project.people.some((person) => person.agents.length > 0);
   const docName = docPath ? baseName(docPath) : "Document";
   const overlaps = overlapsForAgent(project, chatAgentId);
+  const questions = openQuestions(project);
 
   useEffect(() => {
     if (!docsOpen) return;
@@ -761,39 +770,46 @@ export function MainColumn(props: {
 
   let body: ReactNode;
   if (tab === "doc") {
-    body = <DocView project={project} docPath={docPath} docMode={props.docMode} docDraft={props.docDraft} docDirty={docDirty} onDocMode={props.onDocMode} onDocDraft={props.onDocDraft} onSaveDoc={props.onSaveDoc} onDiscardDoc={props.onDiscardDoc} />;
+    body = (
+      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        <div aria-label="Project files" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+          {project.docs.map((doc) => (
+            <button key={doc.path} type="button" aria-pressed={doc.path === docPath} onClick={() => props.onOpenDoc(doc.path)} style={{ ...quietButton, background: doc.path === docPath ? "var(--accent-bg)" : "var(--panel)", color: doc.path === docPath ? "var(--accent)" : "var(--fg)" }}>
+              {doc.path}
+            </button>
+          ))}
+        </div>
+        <DocView project={project} docPath={docPath} docMode={props.docMode} docDraft={props.docDraft} docDirty={docDirty} onDocMode={props.onDocMode} onDocDraft={props.onDocDraft} onSaveDoc={props.onSaveDoc} onDiscardDoc={props.onDiscardDoc} />
+      </div>
+    );
   } else if (tab === "graph") {
     body = <GraphView project={project} selectedTaskId={props.selectedTaskId} onSelectTask={props.onSelectTask} />;
   } else if (!chatAgentId && !anyAgents) {
-    body = <EmptyChat title={`No agent running on ${project.name}`} body="Start an agent on the left. Overlaps, questions, and approvals stay on this page. The conversation stays folded." />;
+    body = <EmptyChat title={`No agents on ${project.name}`} body="Start an agent from Details. This sample is not connected to a live harness." />;
   } else if (!chatAgentId && (you?.agents.length ?? 0) === 0) {
-    body = <EmptyChat title={`You have no agent on ${project.name}`} body="Start one on the left, then take a task from the plan. The conversation stays folded until you open it." />;
+    body = <EmptyChat title={`You have no agent on ${project.name}`} body="Start one from Details, then take a task from Plan & Claims. Other people's agents can still be selected." />;
   } else {
     body = (
       <div style={{ display: "flex", flexDirection: "column", gap: 16 }} aria-label={chat ? `Work for ${chat.agent.label}` : "Work"}>
         {overlaps.length === 0 && props.settledNote ? (
-          <div role="status" style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 12px", borderRadius: 12, background: "var(--panel2)", border: "1px solid var(--line)", fontSize: 13, color: "var(--fg2)" }}>
+          <div role="status" style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 12px", borderRadius: 8, background: "var(--status-active-bg)", border: "1px solid var(--line)", fontSize: 14, color: "var(--status-active-fg)" }}>
             {props.settledNote}
           </div>
         ) : null}
+        {overlaps.length === 0 && questions.length === 0 && anyAgents ? (
+          <EmptyState kind="clear" title="All clear" body="No open overlap for the selected agent. When a file is shared, Take claim, Leave claim, and Strict lock stay on this page." />
+        ) : null}
         {chat ? <WorkStrip project={project} agent={chat.agent} /> : null}
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-          <button type="button" aria-expanded={showThread} onClick={() => setShowThread((current) => !current)} style={quietButton}>
-            {showThread ? "Hide conversation" : `Conversation · ${project.chat.length} ${project.chat.length === 1 ? "message" : "messages"}`}
-          </button>
-          {showThread ? (
-            <button type="button" aria-pressed={showRoutine} onClick={() => setShowRoutine((current) => !current)} style={quietButton}>
-              {showRoutine ? "Hide routine activity" : "Show routine activity"}
-            </button>
-          ) : null}
-        </div>
-        {showThread ? (
-          <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+        {project.chat.length === 0 ? (
+          <EmptyState kind="chat" title="No messages yet" body="The thread is empty. Write to the selected agent in the chat bar. Nothing is sent outside this sample." />
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }} aria-label="Conversation">
+            <h3 style={{ margin: 0, fontSize: 14, fontWeight: 700 }}>Conversation</h3>
             {project.chat.map((item, index) => (
-              <ChatEntry key={index} item={item} index={index} project={project} showRoutine={showRoutine} onApplyPlan={props.onApplyPlan} onDiscardPlan={props.onDiscardPlan} />
+              <ChatEntry key={index} item={item} index={index} project={project} onApplyPlan={props.onApplyPlan} onDiscardPlan={props.onDiscardPlan} />
             ))}
           </div>
-        ) : null}
+        )}
       </div>
     );
   }
@@ -804,7 +820,7 @@ export function MainColumn(props: {
         .ws-main button, .ws-main textarea, .ws-main select { font: inherit; }
         .ws-main button:focus-visible, .ws-main textarea:focus-visible, .ws-main select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
       `}</style>
-      <div style={{ display: "flex", alignItems: "flex-end", flexWrap: "wrap", gap: 2, borderBottom: "1px solid var(--line)", padding: "0 20px", flex: "0 0 auto", position: "relative", zIndex: 6 }}>
+      {showTabs ? <div style={{ display: "flex", alignItems: "flex-end", flexWrap: "wrap", gap: 2, borderBottom: "1px solid var(--line)", padding: "0 20px", flex: "0 0 auto", position: "relative", zIndex: 6 }}>
         <button type="button" aria-current={tab === "chat" ? "page" : undefined} onClick={props.onOpenChat} style={tabStyle(tab === "chat")}>
           {chat ? (
             <>
@@ -840,15 +856,15 @@ export function MainColumn(props: {
             </div>
           ) : null}
         </div>
-      </div>
-      <div className="ws-main-scroll" style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "18px var(--ws-gutter, 32px) 24px", display: "flex", flexDirection: "column", gap: 16 }}>
+      </div> : null}
+      <div className="ws-main-scroll" style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "16px var(--ws-gutter, 24px) 24px", display: "flex", flexDirection: "column", gap: 16 }}>
         <ProjectStatusLine project={project} agent={chat?.agent} />
         <AttentionPanel project={project} chatAgentId={chatAgentId} onSettle={props.onSettle} onApplyPlan={props.onApplyPlan} onDiscardPlan={props.onDiscardPlan} />
         {body}
       </div>
-      {tab === "chat" ? (
+      {tab === "chat" && showChatbar ? (
         <div className="ws-chatbar">
-          <Composer project={project} chatAgentId={chatAgentId} draft={props.draft} attachedTaskId={props.attachedTaskId} onDraft={props.onDraft} onSend={props.onSend} onChatAgent={props.onChatAgent} />
+          <ChatBar project={project} chatAgentId={chatAgentId} draft={props.draft} attachedTaskId={props.attachedTaskId} onDraft={props.onDraft} onSend={props.onSend} onChatAgent={props.onChatAgent} />
         </div>
       ) : null}
     </section>

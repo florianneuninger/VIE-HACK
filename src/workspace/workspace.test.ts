@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { describeHandoff, describeSettle, handoffTask, releaseTask, settleClaim, takeTask } from "./actions.ts";
+import { overviewTotals } from "./overview.ts";
+import { cloneProjects } from "./sample.ts";
 import { diffStat, isRoutineActivity, openQuestions, overlapsForAgent, pendingApprovals, questionsInChat } from "./attention.ts";
 import type { Project } from "./types.ts";
 
@@ -171,6 +173,15 @@ test("handoff and release retarget the task without moving file claims", () => {
   assert.equal(released.project.tasks.find((task) => task.id === "T-14")?.status, "waiting");
   assert.equal(released.project.people[0]?.agents[0]?.taskId, undefined);
   assert.equal(released.project.people[0]?.agents[0]?.claims.length, 2);
+});
+
+test("overview totals use the five sample projects only", () => {
+  assert.deepEqual(overviewTotals(cloneProjects()), {
+    projects: 5,
+    activeAgents: 8,
+    overlaps: 1,
+    questions: 1,
+  });
 });
 
 test("routine activity and diff stats use only recorded text", () => {
