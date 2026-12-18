@@ -11,7 +11,7 @@ Das Werkzeug ist ein Desktop-Workspace für ein Team, das mit bestehenden Coding
 
 ## Die Fläche
 
-Drei Spalten. Die Mitte ist die Arbeit. Links und rechts sind das Team und der Plan desselben Projekts.
+Zuerst eine Liste aller Projekte. Pro Projekt steht, wer gerade daran arbeitet und wie viele Agents aktiv sind. Ein Projekt öffnen zeigt drei Spalten. Die Mitte ist die Arbeit. Links und rechts sind das Team und der Plan dieses Projekts.
 
 **Mitte:** das Agent-Fenster. Hier läuft die eigene Session. Markdown-Dateien des Projekts öffnen sich hier und sind editierbar.
 
@@ -146,6 +146,7 @@ Verbindlich für Desktop und Web ist [BRAND_GUIDE.md](./BRAND_GUIDE.md). Tokens:
 
 **Werkzeug, offen**
 
+- [ ] Alle Projekte: wer arbeitet daran, wie viele Agents sind aktiv
 - [ ] Desktop: Agent-Fenster in der Mitte, Agents links, Plan und Tasks rechts
 - [ ] Web-Ansicht an den echten Team-Stand hängen
 - [ ] Claim vor dem Edit: Claude Code, Codex, Grok Build
