@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 
 type Doc = { name: string; text: string };
 
@@ -29,16 +29,12 @@ type Task = {
   owner: string | null;
 };
 
-type Note = { from: string; text: string };
-
 type Project = {
   id: string;
   name: string;
   repo: string;
   agents: Agent[];
   tasks: Task[];
-  notes: Note[];
-  chat: Note[];
 };
 
 const youId = "you";
@@ -111,26 +107,6 @@ const seed: Project[] = [
         owner: "grok",
       },
     ],
-    notes: [
-      {
-        from: "alex",
-        text: "I also have app/page.tsx. Warning only. I'll stay on the board task.",
-      },
-      {
-        from: youId,
-        text: "I'll keep the overlap task. The logo stays under your lock.",
-      },
-    ],
-    chat: [
-      {
-        from: "you",
-        text: "Stay on the overlap. Codex is in the same file, warning only.",
-      },
-      {
-        from: "agent",
-        text: "Editing app/page.tsx and src/types/control-plane.ts. I will not touch the logo.",
-      },
-    ],
   },
   {
     id: "site",
@@ -160,8 +136,6 @@ const seed: Project[] = [
         owner: "alex",
       },
     ],
-    notes: [],
-    chat: [],
   },
   {
     id: "handoff",
@@ -169,8 +143,6 @@ const seed: Project[] = [
     repo: "imploa/client-handoff",
     agents: [],
     tasks: [],
-    notes: [],
-    chat: [],
   },
 ];
 
@@ -188,8 +160,6 @@ export default function Ui({ docs }: { docs: Doc[] }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const [files, setFiles] = useState(docs);
-  const [draft, setDraft] = useState("");
-  const [say, setSay] = useState("");
 
   const project = projects.find((item) => item.id === openId) ?? null;
   const doc = files.find((file) => file.name === fileName) ?? null;
@@ -256,26 +226,23 @@ export default function Ui({ docs }: { docs: Doc[] }) {
     patch(project.id, ensureYou);
   }
 
-  function sendChat(event: FormEvent) {
-    event.preventDefault();
-    if (project === null || !draft.trim()) return;
-    const text = draft.trim();
+  function settle(file: string, action: "take" | "leave" | "lock") {
+    if (project === null) return;
     patch(project.id, (current) => {
-      const next = ensureYou(current);
-      return { ...next, chat: [...next.chat, { from: "you", text }] };
+      const next = action === "leave" ? current : ensureYou(current);
+      return {
+        ...next,
+        agents: next.agents.map((agent) => {
+          if (agent.you) {
+            if (action === "leave") return dropFile(agent, file);
+            if (action === "lock") return addFile(dropFile(agent, file), file, "strict");
+            return addFile(agent, file, "warning");
+          }
+          if (action === "leave") return agent;
+          return dropFile(agent, file);
+        }),
+      };
     });
-    setDraft("");
-  }
-
-  function sendNote(event: FormEvent) {
-    event.preventDefault();
-    if (project === null || !say.trim()) return;
-    const text = say.trim();
-    patch(project.id, (current) => ({
-      ...ensureYou(current),
-      notes: [...current.notes, { from: youId, text }],
-    }));
-    setSay("");
   }
 
   if (project === null) {
@@ -353,9 +320,9 @@ export default function Ui({ docs }: { docs: Doc[] }) {
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="text-sm font-medium">{label(agent)}</div>
-                    <div className="text-xs text-ink-subtle">
-                      {agent.away ? "Not in this project" : agent.status === "active" ? "Active" : "Idle"}
-                    </div>
+                    {agent.away && (
+                      <div className="text-xs text-ink-subtle">Not in this project</div>
+                    )}
                   </div>
                   <Status status={agent.status} />
                 </div>
@@ -382,58 +349,47 @@ export default function Ui({ docs }: { docs: Doc[] }) {
               </div>
             ))}
           </div>
-          {shared.length > 0 && (
-            <div className="border-t border-border bg-tile-sand px-3 py-2 text-xs text-tile-olive">
-              {shared.map((file) => (
-                <div key={file.name}>
-                  {file.name} is open for {file.who.join(" and ")}. Warning only.
-                </div>
-              ))}
-            </div>
-          )}
-          <div className="flex h-[42%] min-h-48 flex-col border-t border-border">
-            <Section title="Channel" />
-            <div className="min-h-0 flex-1 overflow-auto">
-              {project.notes.length === 0 && (
-                <p className="px-3 text-sm text-ink-muted">No messages yet.</p>
-              )}
-              {project.notes.map((note, index) => {
-                const author = findAgent(project, note.from);
-                return (
-                  <div key={index} className="mx-2 mb-1.5 rounded-sm bg-canvas px-2 py-1.5">
-                    <div className="text-xs font-medium">
-                      {author ? label(author) : note.from}
-                    </div>
-                    <div className="text-sm">{note.text}</div>
-                  </div>
-                );
-              })}
-            </div>
-            <form onSubmit={sendNote} className="flex gap-2 border-t border-border p-2">
-              <input
-                value={say}
-                onChange={(event) => setSay(event.target.value)}
-                placeholder="Message the other agents"
-                className={fieldClass}
-              />
-              <button type="submit" className={sendClass}>
-                Send
-              </button>
-            </form>
-          </div>
         </aside>
 
         <section className="flex min-h-0 min-w-0 flex-col">
           <div className="flex h-10 shrink-0 items-center justify-between border-b border-border px-3">
             <span className="truncate text-sm font-medium">
-              {doc ? doc.name : you ? `${you.tool}` : "No session"}
+              {doc ? doc.name : "Your work"}
             </span>
             {doc && (
               <button type="button" onClick={() => setFileName(null)} className={quietButton}>
-                Back to agent
+                Close file
               </button>
             )}
           </div>
+          {shared.length > 0 && (
+            <div className="border-b border-border bg-tile-sand px-4 py-3">
+              <div className="text-xs font-medium text-tile-olive">Shared files</div>
+              {shared.map((file) => (
+                <div key={file.name} className="mt-2 flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-xs text-ink">{file.name}</span>
+                  <span className="text-xs text-tile-olive">
+                    Also open for {file.who.filter((name) => name !== "You").join(", ") || "you"}
+                  </span>
+                  <span className="ml-auto flex flex-wrap gap-1.5">
+                    <button type="button" className={quietButton} onClick={() => settle(file.name, "take")}>
+                      Take it
+                    </button>
+                    {you?.claims.some(
+                      (claim) => !claim.expired && claim.mode === "warning" && claim.files.includes(file.name),
+                    ) && (
+                      <button type="button" className={quietButton} onClick={() => settle(file.name, "leave")}>
+                        Leave it
+                      </button>
+                    )}
+                    <button type="button" className={sendClass} onClick={() => settle(file.name, "lock")}>
+                      Lock it
+                    </button>
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
           {doc ? (
             <textarea
               value={doc.text}
@@ -447,32 +403,24 @@ export default function Ui({ docs }: { docs: Doc[] }) {
               className="min-h-0 flex-1 resize-none bg-canvas p-4 font-mono text-[12px] leading-5 text-ink outline-none"
             />
           ) : you ? (
-            <>
-              <div className="min-h-0 flex-1 overflow-auto px-4 py-3">
-                <p className="mb-3 text-sm text-ink-muted">
-                  {mine ? mine.title : "No task in progress."}
-                </p>
-                {project.chat.map((note, index) => (
-                  <div key={index} className="mb-2 max-w-xl rounded-sm bg-surface px-3 py-2">
-                    <div className="text-xs font-medium">
-                      {note.from === "you" ? "You" : you.tool}
-                    </div>
-                    <div className="text-sm">{note.text}</div>
+            <div className="min-h-0 flex-1 overflow-auto px-4 py-4">
+              <div className="text-xs text-ink-subtle">Now</div>
+              <div className="mt-1 text-sm font-medium">
+                {mine?.title ?? "No task in progress."}
+              </div>
+              <div className="mt-5 text-xs text-ink-subtle">Your files</div>
+              <div className="mt-2">
+                {yourFiles(you).length === 0 && (
+                  <p className="text-sm text-ink-muted">No files claimed.</p>
+                )}
+                {yourFiles(you).map((file) => (
+                  <div key={file.name} className="flex items-center gap-2 border-b border-border py-1.5">
+                    <Mode mode={file.mode} />
+                    <span className="truncate font-mono text-xs">{file.name}</span>
                   </div>
                 ))}
               </div>
-              <form onSubmit={sendChat} className="flex gap-2 border-t border-border p-3">
-                <input
-                  value={draft}
-                  onChange={(event) => setDraft(event.target.value)}
-                  placeholder="Message your agent"
-                  className={fieldClass}
-                />
-                <button type="submit" className={sendClass}>
-                  Send
-                </button>
-              </form>
-            </>
+            </div>
           ) : (
             <div className="px-4 py-4">
               <p className="text-sm text-ink-muted">You have no session in this project.</p>
@@ -571,6 +519,41 @@ export default function Ui({ docs }: { docs: Doc[] }) {
   );
 }
 
+function dropFile(agent: Agent, file: string): Agent {
+  return {
+    ...agent,
+    claims: agent.claims
+      .map((claim) =>
+        claim.expired || claim.mode === "strict"
+          ? claim
+          : { ...claim, files: claim.files.filter((name) => name !== file) },
+      )
+      .filter((claim) => claim.files.length > 0),
+  };
+}
+
+function addFile(agent: Agent, file: string, mode: "warning" | "strict"): Agent {
+  const has = agent.claims.some(
+    (claim) => !claim.expired && claim.mode === mode && claim.files.includes(file),
+  );
+  if (has) return agent;
+  return {
+    ...agent,
+    status: "active",
+    away: false,
+    claims: [...agent.claims, { id: `${agent.id}-${file}-${mode}`, mode, files: [file] }],
+  };
+}
+
+function yourFiles(agent: Agent): { name: string; mode: "warning" | "strict" }[] {
+  const files: { name: string; mode: "warning" | "strict" }[] = [];
+  for (const claim of agent.claims) {
+    if (claim.expired) continue;
+    for (const name of claim.files) files.push({ name, mode: claim.mode });
+  }
+  return files;
+}
+
 function sharedFiles(agents: Agent[]): { name: string; who: string[] }[] {
   const holders = new Map<string, string[]>();
   for (const agent of agents) {
@@ -655,9 +638,6 @@ function Mode({ mode, expired }: { mode: "warning" | "strict"; expired?: boolean
     </span>
   );
 }
-
-const fieldClass =
-  "h-8 min-w-0 flex-1 rounded-sm border border-border-strong bg-surface px-2 text-sm outline-none";
 
 const sendClass =
   "h-8 shrink-0 rounded-sm bg-accent px-3 text-sm font-medium text-accent-ink";
