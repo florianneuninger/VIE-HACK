@@ -182,8 +182,11 @@ async function main() {
   // 4. Teammates with their own worktrees. No process is started for them.
   const florian = await op<{ agent: { id: string; worktree: string } }>({ op: "register_agent", projectId, employeeId: "emp_florian", kind: "claude-code" });
   const jonas = await op<{ agent: { id: string; worktree: string } }>({ op: "register_agent", projectId, employeeId: "emp_jonas", kind: "codex" });
+  // Your own agent, so the demo opens on a conflict you can settle and an agent you can talk to.
+  const mine = await op<{ agent: { id: string } }>({ op: "register_agent", projectId, employeeId: "emp_alex", kind: "claude-code" });
   const f = florian.agent.id;
   const j = jonas.agent.id;
+  const a = mine.agent.id;
 
   // 5. The plan: stages through dependencies.
   const tasks: Array<{ id: string; title: string; needs?: string[] }> = [
@@ -206,6 +209,8 @@ async function main() {
   // 6. Claims. Florian also holds the socket gateway, so taking T-4 runs into his claim.
   await op({ op: "announce_claim", agentId: f, projectId, files: ["src/gateway/router.js", "src/gateway/socket.js"] });
   await op({ op: "announce_claim", agentId: j, projectId, files: ["src/webhooks/stripe.js"] });
+  // The conflict to show off: you and Florian both hold socket.js. Take it, leave it, or lock it.
+  await op({ op: "announce_claim", agentId: a, projectId, files: ["src/gateway/socket.js", "SPEC.md"] });
   await op({
     op: "message_agent",
     agentId: j,
@@ -225,13 +230,18 @@ async function main() {
 
   // The teammates are working.
   const state = JSON.parse(await import("node:fs/promises").then((fs) => fs.readFile(dataPath, "utf8"))) as PlaneState;
-  state.agents = state.agents.map((agent) => (agent.id === f || agent.id === j ? { ...agent, status: "active" } : agent));
+  state.agents = state.agents.map((agent) =>
+    agent.id === f || agent.id === j || agent.id === a
+      ? { ...agent, status: "active", ...(agent.id === a ? { harnessId: "claude-code", harnessLabel: "Claude Code" } : {}) }
+      : agent,
+  );
   await writeFile(dataPath, `${JSON.stringify(state, null, 2)}\n`, "utf8");
 
   console.log(`Demo repository: ${repo}`);
   console.log(`Board: ${dataPath}`);
   console.log(`Project ${projectId}: Florian (${f}) on T-2, Jonas (${j}) on T-3. T-4 is open and touches Florian's socket.js claim.`);
-  console.log("Open the app, pick relay-server, start Claude Code, and tell it to take T-4.");
+  console.log(`Your agent ${a} shares src/gateway/socket.js with Florian: open relay-server and settle it with Take, Leave or Lock.`);
+  console.log("Then tell your agent in the chat to take T-4.");
 }
 
 main().catch((error: unknown) => {
