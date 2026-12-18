@@ -136,6 +136,16 @@ Verbindlich für Desktop und Web ist [BRAND_GUIDE.md](./BRAND_GUIDE.md). Tokens:
 - Kachelfarben nur aus der Palette: Petrol `#1e4a55`, Olive `#3f3d33`, Graphite `#2b2d31`, Sky `#bccbdb`, Sand `#d6d1c4`, Sage `#c3cdc6`, Mist `#dfe4e3`.
 - Status: aktiv = Petrol auf Sky, wartet = Ink auf Sand, fertig = Graphite auf Sage. Neutrale Badges `#eaeaec`.
 
+## Werkzeuge
+
+Der Stand liegt in einer Datei außerhalb der Worktrees, damit jeder Agent denselben Stand sieht. Standardpfad: `~/.vie/vie-hack/control-plane.json`.
+
+Claude Code, Codex und Grok Build rufen denselben Stand über MCP auf: `npm run mcp`. Jeder Agent bekommt einen eigenen Git-Worktree und einen Branch ab dem Default-Branch. Auf dem Default-Branch wird nicht editiert.
+
+Ein Agent startet einen anderen mit `delegate_task`. Das Kind bekommt nur den Task-Text, keine vorherige Unterhaltung, und arbeitet im eigenen Worktree. `task_status`, `task_cancel` und `task_complete` gehören dazu. `message_agent` schickt eine einzelne Nachricht, ohne Verlauf. `read_plan` und `update_plan` lesen und ändern den Plan. `announce_claim` meldet Dateien vor dem Edit. `resolve_conflict` nimmt eine Datei, gibt sie ab, oder sperrt sie. `read_markdown` und `write_markdown` lesen und schreiben Markdown. Schreiben passiert im Worktree des Agents, nach dem Claim.
+
+Dieselben Operationen liegen unter `GET` und `POST /api/control-plane`. Die Oberfläche liest dort. Sie zeigt den Task und die Nachricht, die ein Agent ausdrücklich geschickt hat, und keinen Transcript.
+
 ## Stand
 
 **Beispiel, im Repo**
@@ -144,16 +154,12 @@ Verbindlich für Desktop und Web ist [BRAND_GUIDE.md](./BRAND_GUIDE.md). Tokens:
 - [x] Statische Web-Ansicht des Team-Stands, Imploa Tokens und Logo
 - [x] Next.js, TypeScript, Tailwind CSS v4
 
-**Werkzeug, offen**
+**Werkzeug**
 
-- [ ] Alle Projekte: wer arbeitet daran, wie viele Agents sind aktiv
-- [ ] Desktop: eigene Arbeit in der Mitte, Agents links, Plan und Tasks rechts
-- [ ] Web-Ansicht an den echten Team-Stand hängen
-- [ ] Claim vor dem Edit: Claude Code, Codex, Grok Build
-- [ ] Overlap-Warnung in der Mitte auflösen: nehmen, abgeben oder sperren. Strict Lock bleibt beim Agent
-- [ ] Claims laufen ab
-- [ ] Branch oder Worktree pro Agent
-- [ ] Flag für überlappende Pull Requests
-- [ ] Plan rechts: aktuellen und nächsten Schritt sehen, Tasks annehmen und abgeben
-- [ ] Markdown des Projekts in der Mitte lesen und bearbeiten
-- [ ] Agent-Gespräche außerhalb dieses Fensters, ohne Prompt-Text
+- [x] Gemeinsamer Stand: Projekte, Agents, Claims, Ablauf, Plan, Nachrichten, Delegationen
+- [x] Eigener Worktree und Branch pro Agent
+- [x] MCP: Plan lesen und ändern, Nachricht an einen Agent, Konflikt auflösen, Subagent starten
+- [x] `GET` und `POST /api/control-plane` für die Oberfläche
+- [x] Flag für überlappende Pull Requests
+- [x] Markdown im Worktree des Agents lesen und schreiben
+- [ ] Oberfläche an `/api/control-plane` hängen. Die Workspace-UI bleibt getrennt.

@@ -1,0 +1,198 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { overlappingFiles } from "@/src/lib/claims";
+import type { Ports } from "./perform";
+import { perform } from "./perform";
+import { readControlPlane } from "./store";
+import type { DispatchContext } from "./perform";
+
+const now = "2026-12-18T15:00:00.000Z";
+
+function ctx(dataPath: string): DispatchContext {
+  return {
+    dataPath,
+    agentId: "agt_claude",
+    projectId: "prj_vie",
+    now,
+    worktreesRoot: path.join(path.dirname(dataPath), "worktrees"),
+  };
+}
+
+function ports(worktree: string): Ports & { launched: number; written: string[] } {
+  const fake = {
+    launched: 0,
+    written: [] as string[],
+    async createWorktree(input: { agentId: string; kind: string }) {
+      return { branch: `agent/${input.kind}/${input.agentId}`, worktreePath: path.join(worktree, input.agentId) };
+    },
+    async removeWorktree() {
+      return undefined;
+    },
+    async changedFiles() {
+      return ["src/lib/claims.ts"];
+    },
+    async launch() {
+      fake.launched += 1;
+      return { started: false, detail: "test harness", pid: null };
+    },
+    async writeMcpConfig(input: { worktreePath: string }) {
+      return path.join(input.worktreePath, ".mcp.json");
+    },
+    async assertGitRepo() {
+      return undefined;
+    },
+    async readMarkdown() {
+      return "# Hello\n";
+    },
+    async writeMarkdown(_root: string, relativePath: string) {
+      fake.written.push(relativePath);
+    },
+  };
+  return fake;
+}
+
+test("seed keeps the demo overlap and drops the expired claim", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "vie-seed-"));
+  try {
+    const state = await readControlPlane(path.join(dir, "state.json"), now);
+    const overlap = overlappingFiles(state.claims, now);
+    assert.equal(overlap.has("app/page.tsx"), true);
+    assert.equal(overlap.has("SPEC.md"), false);
+    assert.equal(overlap.has("public/brand/imploa-logo.svg"), false);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("take and lock leave one holder, and a strict lock blocks", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "vie-claim-"));
+  const dataPath = path.join(dir, "state.json");
+  try {
+    const board = await perform(ctx(dataPath), { op: "snapshot", projectId: "prj_vie" });
+    assert.ok(board && typeof board === "object" && "conflicts" in board);
+    const conflicts = board.conflicts as { path: string; blocked: boolean }[];
+    assert.equal(conflicts.some((item) => item.path === "app/page.tsx" && item.blocked === false), true);
+
+    await perform(ctx(dataPath), { op: "resolve_conflict", path: "app/page.tsx", action: "lock" });
+    const after = await perform(ctx(dataPath), { op: "list_conflicts" });
+    assert.deepEqual(after, { conflicts: [] });
+
+    await assert.rejects(
+      () => perform({ ...ctx(dataPath), agentId: "agt_codex" }, { op: "announce_claim", files: ["app/page.tsx"] }),
+      /locked/,
+    );
+
+    await assert.rejects(
+      () =>
+        perform(
+          { ...ctx(dataPath), agentId: "agt_claude" },
+          { op: "announce_claim", files: ["public/brand/imploa-logo.svg"] },
+        ),
+      /locked/,
+    );
+    await perform(
+      { ...ctx(dataPath), agentId: "agt_codex" },
+      { op: "announce_claim", files: ["public/brand/imploa-logo.svg"] },
+    );
+    const still = await perform(ctx(dataPath), { op: "list_conflicts" });
+    assert.deepEqual(still, { conflicts: [] });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("delegate gives the child only its task, on its own branch", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "vie-delegate-"));
+  const dataPath = path.join(dir, "state.json");
+  const fake = ports(dir);
+  try {
+    await perform(ctx(dataPath), { op: "attach_checkout", localPath: dir }, fake);
+    const first = await perform(
+      ctx(dataPath),
+      { op: "delegate_task", task: "Fix the overlap helper.", clientRequestId: "req-1" },
+      fake,
+    );
+    const second = await perform(
+      ctx(dataPath),
+      { op: "delegate_task", task: "A different task.", clientRequestId: "req-1" },
+      fake,
+    );
+    assert.equal(fake.launched, 1);
+    assert.equal((first as { taskId: string }).taskId, (second as { taskId: string }).taskId);
+    assert.equal((first as { task: string }).task, "Fix the overlap helper.");
+    assert.match((first as { branch: string }).branch, /^agent\/claude-code\/agt_/);
+    assert.notEqual((first as { branch: string }).branch, "main");
+
+    const childId = (first as { childAgentId: string }).childAgentId;
+    const taskId = (first as { taskId: string }).taskId;
+    await perform({ ...ctx(dataPath), agentId: childId }, { op: "task_complete", taskId, summary: "Helper ignores expired claims." });
+    const status = await perform(ctx(dataPath), { op: "task_status", taskId });
+    assert.equal((status as { summary: string }).summary, "Helper ignores expired claims.");
+    assert.equal((status as { status: string }).status, "done");
+
+    const message = await perform(ctx(dataPath), {
+      op: "message_agent",
+      toAgentId: childId,
+      body: "Please leave src/data/demo.ts alone.",
+      files: ["src/data/demo.ts"],
+    });
+    assert.equal((message as { body: string }).body, "Please leave src/data/demo.ts alone.");
+    const inbox = await perform({ ...ctx(dataPath), agentId: childId }, { op: "read_messages" });
+    assert.equal((inbox as { messages: unknown[] }).messages.length, 1);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("plan claim, hand, and release change the owner", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "vie-plan-"));
+  const dataPath = path.join(dir, "state.json");
+  try {
+    const added = await perform(ctx(dataPath), {
+      op: "update_plan",
+      action: "add",
+      title: "Wire the activity feed",
+      needs: ["tsk_tokens"],
+    });
+    const taskId = (added as { task: { id: string } }).task.id;
+    await perform(ctx(dataPath), { op: "update_plan", action: "claim", taskId });
+    await perform(ctx(dataPath), { op: "update_plan", action: "hand", taskId, toAgentId: "agt_codex" });
+    const plan = await perform({ ...ctx(dataPath), agentId: "agt_codex" }, { op: "read_plan" });
+    const current = (plan as { plan: { current: { id: string; claimedByAgentId: string }[] } }).plan.current;
+    assert.equal(current.find((task) => task.id === taskId)?.claimedByAgentId, "agt_codex");
+    await perform({ ...ctx(dataPath), agentId: "agt_codex" }, { op: "update_plan", action: "release", taskId });
+    const released = await perform(ctx(dataPath), { op: "read_plan" });
+    const open = (released as { plan: { next: { id: string }[]; later: { id: string }[] } }).plan;
+    assert.equal(open.next.some((task) => task.id === taskId), true);
+    assert.equal(open.later.some((task) => task.id === taskId), false);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("markdown writes land in the agent worktree after a claim", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "vie-md-"));
+  const dataPath = path.join(dir, "state.json");
+  const fake = ports(dir);
+  try {
+    await perform(ctx(dataPath), { op: "attach_checkout", localPath: dir }, fake);
+    const registered = await perform(
+      ctx(dataPath),
+      { op: "register_agent", employeeId: "emp_alex", kind: "codex" },
+      fake,
+    );
+    const agentId = (registered as { agent: { id: string; branch: string } }).agent.id;
+    assert.match((registered as { agent: { branch: string } }).agent.branch, /^agent\/codex\//);
+    await perform({ ...ctx(dataPath), agentId }, { op: "write_markdown", path: "SPEC.md", body: "# Spec\n" }, fake);
+    assert.deepEqual(fake.written, ["SPEC.md"]);
+    await assert.rejects(
+      () => perform({ ...ctx(dataPath), agentId }, { op: "write_markdown", path: "../secrets.md", body: "no" }, fake),
+      /leaves the checkout|Invalid file path/,
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

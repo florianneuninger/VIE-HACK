@@ -14,7 +14,7 @@ Claude Code, Codex, and Grok Build stay the agents. Prompts are not stored and n
 
 **Web** is the same state when you are away from the checkout. It is for reading.
 
-The app in this repository is a static sample of that web view. The desktop workspace is not built yet. The product spec is [SPEC.md](./SPEC.md), in German. Visual rules: [BRAND_GUIDE.md](./BRAND_GUIDE.md).
+The app in this repository has two parts. `/` is a static sample of the web view. `/api/control-plane` and `npm run mcp` are the shared control plane: claims, plan, messages, and one git worktree per agent. The workspace UI is not wired to that API yet. The product spec is [SPEC.md](./SPEC.md), in German. Visual rules: [BRAND_GUIDE.md](./BRAND_GUIDE.md).
 
 ## Deutsch
 
@@ -26,7 +26,7 @@ Claude Code, Codex und Grok Build bleiben die Agents. Prompts werden nicht gespe
 
 **Web** zeigt denselben Stand, wenn man nicht im Checkout ist. Die Ansicht ist zum Lesen.
 
-Die App in diesem Repository ist ein statisches Beispiel dieser Web-Ansicht. Der Desktop-Workspace ist noch nicht gebaut. Der Produktname ist **TBD**. VIE HACK ist das Repository und der Hackathon. Die Produktspezifikation steht auf Deutsch in [SPEC.md](./SPEC.md). Erscheinungsbild: [BRAND_GUIDE.md](./BRAND_GUIDE.md).
+Die App in diesem Repository hat zwei Teile. `/` ist ein statisches Beispiel der Web-Ansicht. `/api/control-plane` und `npm run mcp` sind der gemeinsame Stand: Claims, Plan, Nachrichten, und ein Git-Worktree pro Agent. Die Workspace-Oberfläche hängt noch nicht an dieser API. Der Produktname ist **TBD**. VIE HACK ist das Repository und der Hackathon. Die Produktspezifikation steht auf Deutsch in [SPEC.md](./SPEC.md). Erscheinungsbild: [BRAND_GUIDE.md](./BRAND_GUIDE.md).
 
 ## Sample / Beispiel
 
