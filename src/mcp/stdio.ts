@@ -7,8 +7,10 @@ import { contextFromEnv, perform } from "../control-plane/perform";
 const server = new McpServer({ name: "vie-hack", version: "0.1.0" });
 
 async function run(op: string, input: Record<string, unknown>) {
+  const fields = { ...input };
+  delete fields.agentId;
   try {
-    const result = await perform(contextFromEnv(), { op, ...input });
+    const result = await perform(contextFromEnv(), { op, ...fields });
     return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
   } catch (error) {
     if (!(error instanceof ControlPlaneError)) {
@@ -32,7 +34,6 @@ server.registerTool(
       mode: z.enum(["async", "wait"]).optional(),
       timeoutMs: z.number().optional(),
       clientRequestId: z.string().optional(),
-      agentId: z.string().optional(),
     },
   },
   async (args) => run("delegate_task", args),
@@ -42,7 +43,7 @@ server.registerTool(
   "task_status",
   {
     description: "Read a delegation you started, or your own child delegation. `summary` is the child's result.",
-    inputSchema: { taskId: z.string(), agentId: z.string().optional() },
+    inputSchema: { taskId: z.string() },
   },
   async (args) => run("task_status", args),
 );
@@ -51,7 +52,7 @@ server.registerTool(
   "task_cancel",
   {
     description: "Stop a child agent you started, and children it started. A finished delegation stays readable.",
-    inputSchema: { taskId: z.string(), agentId: z.string().optional() },
+    inputSchema: { taskId: z.string() },
   },
   async (args) => run("task_cancel", args),
 );
@@ -60,7 +61,7 @@ server.registerTool(
   "task_complete",
   {
     description: "Finish your own delegation with a summary of what changed. Only the child agent can call this.",
-    inputSchema: { taskId: z.string(), summary: z.string(), agentId: z.string().optional() },
+    inputSchema: { taskId: z.string(), summary: z.string() },
   },
   async (args) => run("task_complete", args),
 );
@@ -74,7 +75,6 @@ server.registerTool(
       toAgentId: z.string(),
       body: z.string(),
       files: z.array(z.string()).optional(),
-      agentId: z.string().optional(),
     },
   },
   async (args) => run("message_agent", args),
@@ -84,7 +84,7 @@ server.registerTool(
   "read_messages",
   {
     description: "Read messages you sent or received.",
-    inputSchema: { since: z.string().optional(), projectId: z.string().optional(), agentId: z.string().optional() },
+    inputSchema: { since: z.string().optional(), projectId: z.string().optional() },
   },
   async (args) => run("read_messages", args),
 );
@@ -110,7 +110,6 @@ server.registerTool(
       needs: z.array(z.string()).optional(),
       toAgentId: z.string().optional(),
       projectId: z.string().optional(),
-      agentId: z.string().optional(),
     },
   },
   async (args) => run("update_plan", args),
@@ -124,7 +123,6 @@ server.registerTool(
     inputSchema: {
       files: z.array(z.string()),
       projectId: z.string().optional(),
-      agentId: z.string().optional(),
     },
   },
   async (args) => run("announce_claim", args),
@@ -139,7 +137,6 @@ server.registerTool(
       path: z.string(),
       action: z.enum(["take", "leave", "lock"]),
       projectId: z.string().optional(),
-      agentId: z.string().optional(),
     },
   },
   async (args) => run("resolve_conflict", args),

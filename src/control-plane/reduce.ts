@@ -198,7 +198,12 @@ export function announceClaim(
         accepted,
       ),
     );
-    const overlap = [...overlappingFiles(next.claims, input.now)].filter((file) => accepted.includes(file));
+    const overlap = [
+      ...overlappingFiles(
+        next.claims.filter((claim) => claim.projectId === input.projectId),
+        input.now,
+      ),
+    ].filter((file) => accepted.includes(file));
     if (overlap.length > 0) {
       next = pushEvent(
         next,
@@ -314,6 +319,23 @@ function needsMet(tasks: PlaneTask[], task: PlaneTask): boolean {
   return task.needs.every((id) => tasks.find((item) => item.id === id)?.status === "done");
 }
 
+function taskCycle(tasks: PlaneTask[], taskId: string): boolean {
+  const byId = new Map(tasks.map((task) => [task.id, task]));
+  const visiting = new Set<string>();
+  const visit = (id: string): boolean => {
+    if (visiting.has(id)) return true;
+    const task = byId.get(id);
+    if (!task) return false;
+    visiting.add(id);
+    for (const need of task.needs) {
+      if (visit(need)) return true;
+    }
+    visiting.delete(id);
+    return false;
+  };
+  return visit(taskId);
+}
+
 export function updatePlan(
   state: PlaneState,
   input: {
@@ -350,6 +372,9 @@ export function updatePlan(
       claimedByAgentId: null,
       needs,
     };
+    if (taskCycle([...state.tasks, task], task.id)) {
+      throw new ControlPlaneError("cycle", "That dependency loops.");
+    }
     const next = pushEvent(
       { ...state, tasks: [...state.tasks, task] },
       event(input.eventId, input.now, "task_claimed", input.projectId, agent.id, `Plan added “${title}”.`, []),
@@ -371,10 +396,9 @@ export function updatePlan(
       }
     }
     const updated: PlaneTask = { ...task, title, needs };
-    return {
-      state: { ...state, tasks: state.tasks.map((item) => (item.id === task.id ? updated : item)) },
-      result: { task: updated },
-    };
+    const tasks = state.tasks.map((item) => (item.id === task.id ? updated : item));
+    if (taskCycle(tasks, task.id)) throw new ControlPlaneError("cycle", "That dependency loops.");
+    return { state: { ...state, tasks }, result: { task: updated } };
   }
 
   if (input.action === "claim") {
@@ -487,6 +511,32 @@ export function attachCheckout(
   };
 }
 
+const MAX_DELEGATION_DEPTH = 3;
+const MAX_WORKING_DELEGATIONS = 20;
+
+function delegationDepth(state: PlaneState, agentId: string): number {
+  let depth = 0;
+  let currentId: string | null = agentId;
+  const seen = new Set<string>();
+  while (currentId && !seen.has(currentId)) {
+    seen.add(currentId);
+    const current = state.agents.find((agent) => agent.id === currentId);
+    if (!current?.parentAgentId) break;
+    depth += 1;
+    currentId = current.parentAgentId;
+  }
+  return depth;
+}
+
+export function expireAgentClaims(state: PlaneState, agentId: string, now: string): PlaneState {
+  return {
+    ...state,
+    claims: state.claims.map((claim) =>
+      claim.agentId === agentId && !isExpired(claim, now) ? { ...claim, expiresAt: now } : claim,
+    ),
+  };
+}
+
 export function recordDelegation(
   state: PlaneState,
   input: {
@@ -494,7 +544,7 @@ export function recordDelegation(
     child: PlaneAgent;
     eventId: string;
   },
-): Step<{ delegation: Delegation }> {
+): Step<{ delegation: Delegation; created: boolean }> {
   const parent = agentById(state, input.delegation.parentAgentId);
   assertOnProject(parent, input.delegation.projectId);
   if (input.delegation.clientRequestId) {
@@ -502,7 +552,16 @@ export function recordDelegation(
       (item) =>
         item.parentAgentId === parent.id && item.clientRequestId === input.delegation.clientRequestId,
     );
-    if (existing) return { state, result: { delegation: existing } };
+    if (existing) return { state, result: { delegation: existing, created: false } };
+  }
+  if (delegationDepth(state, parent.id) >= MAX_DELEGATION_DEPTH) {
+    throw new ControlPlaneError("too_deep", "This agent cannot start another child.");
+  }
+  const working = state.delegations.filter(
+    (item) => item.projectId === input.delegation.projectId && item.status === "working",
+  ).length;
+  if (working >= MAX_WORKING_DELEGATIONS) {
+    throw new ControlPlaneError("too_many_agents", "Too many agents are already working on this project.");
   }
   const withChild = addAgent(state, input.child).state;
   const next = pushEvent(
@@ -517,19 +576,71 @@ export function recordDelegation(
       [],
     ),
   );
-  return { state: next, result: { delegation: input.delegation } };
+  return { state: next, result: { delegation: input.delegation, created: true } };
 }
 
 export function noteLaunch(
   state: PlaneState,
-  input: { delegationId: string; pid: number | null; launchDetail: string },
+  input: {
+    delegationId: string;
+    pid: number | null;
+    processStartTicks: number | null;
+    launchDetail: string;
+  },
 ): PlaneState {
   return {
     ...state,
     delegations: state.delegations.map((item) =>
-      item.id === input.delegationId ? { ...item, pid: input.pid, launchDetail: input.launchDetail } : item,
+      item.id === input.delegationId
+        ? { ...item, pid: input.pid, processStartTicks: input.processStartTicks, launchDetail: input.launchDetail }
+        : item,
     ),
   };
+}
+
+export function attachWorktree(
+  state: PlaneState,
+  input: { delegationId: string; childAgentId: string; branch: string; worktree: string },
+): PlaneState {
+  return {
+    ...state,
+    delegations: state.delegations.map((item) =>
+      item.id === input.delegationId ? { ...item, branch: input.branch, worktree: input.worktree } : item,
+    ),
+    agents: state.agents.map((agent) =>
+      agent.id === input.childAgentId ? { ...agent, branch: input.branch, worktree: input.worktree } : agent,
+    ),
+  };
+}
+
+export function failDelegation(
+  state: PlaneState,
+  input: { delegationId: string; now: string; launchDetail: string },
+): Step<{ delegation: Delegation }> {
+  const delegation = must(
+    state.delegations.find((item) => item.id === input.delegationId),
+    "unknown_delegation",
+    `Unknown delegation ${input.delegationId}.`,
+  );
+  if (delegation.status !== "working") return { state, result: { delegation } };
+  const updated: Delegation = {
+    ...delegation,
+    status: "failed",
+    launchDetail: input.launchDetail,
+    finishedAt: input.now,
+  };
+  const next = expireAgentClaims(
+    {
+      ...state,
+      delegations: state.delegations.map((item) => (item.id === updated.id ? updated : item)),
+      agents: state.agents.map((agent) =>
+        agent.id === delegation.childAgentId ? { ...agent, status: "idle" } : agent,
+      ),
+    },
+    delegation.childAgentId,
+    input.now,
+  );
+  return { state: next, result: { delegation: updated } };
 }
 
 export function completeDelegation(
@@ -552,13 +663,17 @@ export function completeDelegation(
   if (summary.length === 0) throw new ControlPlaneError("invalid", "A finished delegation needs a summary.");
   const updated: Delegation = { ...delegation, status: "done", summary, finishedAt: input.now };
   const next = pushEvent(
-    {
-      ...state,
-      delegations: state.delegations.map((item) => (item.id === updated.id ? updated : item)),
-      agents: state.agents.map((agent) =>
-        agent.id === delegation.childAgentId ? { ...agent, status: "done" } : agent,
-      ),
-    },
+    expireAgentClaims(
+      {
+        ...state,
+        delegations: state.delegations.map((item) => (item.id === updated.id ? updated : item)),
+        agents: state.agents.map((agent) =>
+          agent.id === delegation.childAgentId ? { ...agent, status: "done" } : agent,
+        ),
+      },
+      delegation.childAgentId,
+      input.now,
+    ),
     event(input.eventId, input.now, "task_done", delegation.projectId, input.agentId, summary, []),
   );
   return { state: next, result: { delegation: updated } };
@@ -567,15 +682,19 @@ export function completeDelegation(
 function cancelTree(state: PlaneState, delegationId: string, now: string): PlaneState {
   const delegation = state.delegations.find((item) => item.id === delegationId);
   if (!delegation || delegation.status !== "working") return state;
-  let next: PlaneState = {
-    ...state,
-    delegations: state.delegations.map((item) =>
-      item.id === delegationId ? { ...item, status: "cancelled", finishedAt: now } : item,
-    ),
-    agents: state.agents.map((agent) =>
-      agent.id === delegation.childAgentId && agent.status === "active" ? { ...agent, status: "idle" } : agent,
-    ),
-  };
+  let next: PlaneState = expireAgentClaims(
+    {
+      ...state,
+      delegations: state.delegations.map((item) =>
+        item.id === delegationId ? { ...item, status: "cancelled", finishedAt: now } : item,
+      ),
+      agents: state.agents.map((agent) =>
+        agent.id === delegation.childAgentId && agent.status === "active" ? { ...agent, status: "idle" } : agent,
+      ),
+    },
+    delegation.childAgentId,
+    now,
+  );
   for (const child of state.delegations) {
     if (child.parentAgentId === delegation.childAgentId && child.status === "working") {
       next = cancelTree(next, child.id, now);
@@ -587,7 +706,7 @@ function cancelTree(state: PlaneState, delegationId: string, now: string): Plane
 export function cancelDelegation(
   state: PlaneState,
   input: { delegationId: string; agentId: string; now: string; eventId: string },
-): Step<{ delegation: Delegation; pids: number[] }> {
+): Step<{ delegation: Delegation; stops: AgentStop[] }> {
   const delegation = must(
     state.delegations.find((item) => item.id === input.delegationId),
     "unknown_delegation",
@@ -596,8 +715,8 @@ export function cancelDelegation(
   if (delegation.parentAgentId !== input.agentId) {
     throw new ControlPlaneError("not_parent", "Only the parent agent can cancel this delegation.");
   }
-  const pids = workingPids(state, delegation.id);
-  if (delegation.status !== "working") return { state, result: { delegation, pids } };
+  const stops = workingStops(state, delegation.id);
+  if (delegation.status !== "working") return { state, result: { delegation, stops } };
   const next = pushEvent(
     cancelTree(state, delegation.id, input.now),
     event(
@@ -615,16 +734,31 @@ export function cancelDelegation(
     "unknown_delegation",
     `Unknown delegation ${delegation.id}.`,
   );
-  return { state: next, result: { delegation: updated, pids } };
+  return { state: next, result: { delegation: updated, stops } };
 }
 
-function workingPids(state: PlaneState, delegationId: string): number[] {
+export interface AgentStop {
+  pid: number;
+  processStartTicks: number | null;
+  worktree: string;
+}
+
+function workingStops(state: PlaneState, delegationId: string): AgentStop[] {
   const delegation = state.delegations.find((item) => item.id === delegationId);
-  if (!delegation) return [];
-  const own = delegation.pid === null ? [] : [delegation.pid];
+  if (!delegation || delegation.status !== "working") return [];
+  const own =
+    delegation.pid === null
+      ? []
+      : [
+          {
+            pid: delegation.pid,
+            processStartTicks: delegation.processStartTicks ?? null,
+            worktree: delegation.worktree,
+          },
+        ];
   const nested = state.delegations
     .filter((item) => item.parentAgentId === delegation.childAgentId && item.status === "working")
-    .flatMap((item) => workingPids(state, item.id));
+    .flatMap((item) => workingStops(state, item.id));
   return [...own, ...nested];
 }
 

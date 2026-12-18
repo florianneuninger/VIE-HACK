@@ -144,7 +144,7 @@ Claude Code, Codex und Grok Build rufen denselben Stand über MCP auf: `npm run 
 
 Ein Agent startet einen anderen mit `delegate_task`. Das Kind bekommt nur den Task-Text, keine vorherige Unterhaltung, und arbeitet im eigenen Worktree. `task_status`, `task_cancel` und `task_complete` gehören dazu. `message_agent` schickt eine einzelne Nachricht, ohne Verlauf. `read_plan` und `update_plan` lesen und ändern den Plan. `announce_claim` meldet Dateien vor dem Edit. `resolve_conflict` nimmt eine Datei, gibt sie ab, oder sperrt sie. `read_markdown` und `write_markdown` lesen und schreiben Markdown. Schreiben passiert im Worktree des Agents, nach dem Claim.
 
-Dieselben Operationen liegen unter `GET` und `POST /api/control-plane`. Die Oberfläche liest dort. Sie zeigt den Task und die Nachricht, die ein Agent ausdrücklich geschickt hat, und keinen Transcript.
+Dieselben Lese-Operationen liegen unter `GET /api/control-plane`. `POST` ändert den Plan, Claims und Nachrichten, hört nur auf `127.0.0.1`, verlangt `application/json` und das Token aus `~/.vie/vie-hack/token`. Einen Agent starten, einen Checkout anhängen, oder einen Prozess beenden geht nur über MCP. Die Oberfläche zeigt den Task und die Nachricht, die ein Agent ausdrücklich geschickt hat, und keinen Transcript. Ein laufender Agent ist an seine `VIE_AGENT_ID` gebunden.
 
 ## Stand
 

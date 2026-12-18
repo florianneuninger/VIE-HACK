@@ -64,6 +64,8 @@ export interface Delegation {
   worktree: string;
   clientRequestId: string | null;
   pid: number | null;
+  /** Linux starttime from /proc, so a reused pid is not signalled. */
+  processStartTicks: number | null;
   launchDetail: string | null;
   createdAt: string;
   finishedAt: string | null;
@@ -116,6 +118,7 @@ export interface LaunchResult {
   started: boolean;
   detail: string;
   pid: number | null;
+  processStartTicks?: number | null;
 }
 
 export interface WorktreeCreated {

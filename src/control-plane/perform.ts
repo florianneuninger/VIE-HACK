@@ -9,8 +9,10 @@ import {
   agentById,
   announceClaim,
   attachCheckout,
+  attachWorktree,
   cancelDelegation,
   completeDelegation,
+  failDelegation,
   flagPullRequestOverlap,
   noteLaunch,
   projectById,
@@ -19,6 +21,7 @@ import {
   sendMessage,
   updatePlan,
 } from "./reduce";
+import { stopAgentProcess } from "./processes";
 import { readControlPlane, updateState } from "./store";
 import type {
   CodingAgentKind,
@@ -33,7 +36,7 @@ import type {
 } from "./types";
 import { CODING_AGENT_KINDS } from "@/src/types/control-plane";
 import { DELEGATION_ROLES, PLAN_ACTIONS, CONFLICT_ACTIONS } from "./types";
-import { assertGitRepo, changedFiles, createAgentWorktree, removeAgentWorktree } from "@/src/git/worktree";
+import { agentBranch, assertGitRepo, changedFiles, createAgentWorktree, removeAgentWorktree } from "@/src/git/worktree";
 import { readMarkdown, writeMarkdown } from "@/src/git/markdown";
 import { worktreesRootFor } from "./paths";
 
@@ -111,12 +114,26 @@ function oneOf<T extends string>(value: unknown, allowed: readonly T[], field: s
   return value as T;
 }
 
+function boundField(
+  bodyValue: string | undefined,
+  boundValue: string | null,
+  field: string,
+): string {
+  if (boundValue) {
+    if (bodyValue && bodyValue !== boundValue) {
+      throw new ControlPlaneError("wrong_agent", `This process is bound to a different ${field}.`);
+    }
+    return boundValue;
+  }
+  return bodyValue ?? missing(field);
+}
+
 function fieldAgent(body: Record<string, unknown>, ctx: DispatchContext): string {
-  return optionalString(body.agentId) ?? ctx.agentId ?? missing("agentId");
+  return boundField(optionalString(body.agentId), ctx.agentId, "agent");
 }
 
 function fieldProject(body: Record<string, unknown>, ctx: DispatchContext): string {
-  return optionalString(body.projectId) ?? ctx.projectId ?? missing("projectId");
+  return boundField(optionalString(body.projectId), ctx.projectId, "project");
 }
 
 function missing(field: string): never {
@@ -137,15 +154,6 @@ function pullRequest(value: unknown): PullRequestRef {
 
 async function sleep(ms: number): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function stopPid(pid: number): void {
-  if (!Number.isInteger(pid) || pid <= 0) return;
-  try {
-    process.kill(pid, "SIGTERM");
-  } catch {
-    // The process has already exited.
-  }
 }
 
 function delegationView(delegation: Delegation, waitTimedOut = false) {
@@ -185,10 +193,15 @@ export async function perform(
     return updateState(ctx.dataPath, ctx.now, (state) => attachCheckout(state, { projectId, localPath }));
   }
 
-  if (op === "register_agent") return registerAgent(ctx, body, ports);
+  if (op === "register_agent") {
+    if (ctx.agentId) {
+      throw new ControlPlaneError("forbidden", "An agent starts children with delegate_task.");
+    }
+    return registerAgent(ctx, body, ports);
+  }
   if (op === "delegate_task") return delegateTask(ctx, body, ports);
   if (op === "task_status") return taskStatus(ctx, body);
-  if (op === "task_cancel") return taskCancel(ctx, body);
+  if (op === "task_cancel") return taskCancel(ctx, body, ports);
   if (op === "task_complete") return taskComplete(ctx, body);
   if (op === "message_agent") return messageAgent(ctx, body);
   if (op === "read_messages") return readMessages(ctx, body);
@@ -242,7 +255,6 @@ async function registerAgent(ctx: DispatchContext, body: Record<string, unknown>
     throw error;
   }
   const mcpConfigPath = await ports.writeMcpConfig({
-    worktreePath: created.worktreePath,
     agentId,
     projectId,
     dataPath: ctx.dataPath,
@@ -255,6 +267,9 @@ async function registerAgent(ctx: DispatchContext, body: Record<string, unknown>
       task,
       role: "general",
       mcpConfigPath,
+      agentId,
+      projectId,
+      dataPath: ctx.dataPath,
     });
   }
   return { agent, mcpConfigPath, launch };
@@ -275,30 +290,18 @@ async function delegateTask(ctx: DispatchContext, body: Record<string, unknown>,
   if (project.localPath === null) {
     throw new ControlPlaneError("checkout_required", "Attach a local checkout before delegating.");
   }
-  if (clientRequestId) {
-    const existing = state.delegations.find(
-      (item) => item.parentAgentId === parent.id && item.clientRequestId === clientRequestId,
-    );
-    if (existing) return delegationView(existing);
-  }
   const kind = oneOf<CodingAgentKind>(body.kind ?? parent.kind, CODING_AGENT_KINDS, "kind");
   const childAgentId = createId("agt");
   const delegationId = createId("dlg");
-  const created = await ports.createWorktree({
-    repoPath: project.localPath,
-    agentId: childAgentId,
-    kind,
-    baseBranch: project.defaultBranch,
-    worktreesRoot: worktreesRootFor(project.id, ctx.worktreesRoot),
-  });
+  const branch = agentBranch(kind, childAgentId);
   const child: PlaneAgent = {
     id: childAgentId,
     kind,
     employeeId: parent.employeeId,
     status: "active",
     projectId: project.id,
-    branch: created.branch,
-    worktree: created.worktreePath,
+    branch,
+    worktree: null,
     parentAgentId: parent.id,
   };
   const delegation: Delegation = {
@@ -311,24 +314,46 @@ async function delegateTask(ctx: DispatchContext, body: Record<string, unknown>,
     role,
     status: "working",
     summary: null,
-    branch: created.branch,
-    worktree: created.worktreePath,
+    branch,
+    worktree: "",
     clientRequestId,
     pid: null,
+    processStartTicks: null,
     launchDetail: null,
     createdAt: ctx.now,
     finishedAt: null,
   };
+  const reserved = await updateState(ctx.dataPath, ctx.now, (current) =>
+    recordDelegation(current, { delegation, child, eventId: createId("evt") }),
+  );
+  if (!reserved.created) return delegationView(reserved.delegation);
+  const repoPath = project.localPath;
+  let created: { branch: string; worktreePath: string };
   try {
-    await updateState(ctx.dataPath, ctx.now, (current) =>
-      recordDelegation(current, { delegation, child, eventId: createId("evt") }),
-    );
+    created = await ports.createWorktree({
+      repoPath,
+      agentId: childAgentId,
+      kind,
+      baseBranch: project.defaultBranch,
+      worktreesRoot: worktreesRootFor(project.id, ctx.worktreesRoot),
+    });
   } catch (error) {
-    await ports.removeWorktree(project.localPath, created.worktreePath).catch(() => undefined);
+    const detail = error instanceof Error ? error.message : "The worktree could not be created.";
+    await updateState(ctx.dataPath, ctx.now, (current) =>
+      failDelegation(current, { delegationId, now: ctx.now, launchDetail: detail }),
+    );
     throw error;
   }
+  await updateState(ctx.dataPath, ctx.now, (current) => ({
+    state: attachWorktree(current, {
+      delegationId,
+      childAgentId,
+      branch: created.branch,
+      worktree: created.worktreePath,
+    }),
+    result: undefined,
+  }));
   const mcpConfigPath = await ports.writeMcpConfig({
-    worktreePath: created.worktreePath,
     agentId: childAgentId,
     projectId: project.id,
     dataPath: ctx.dataPath,
@@ -339,12 +364,34 @@ async function delegateTask(ctx: DispatchContext, body: Record<string, unknown>,
     task,
     role,
     mcpConfigPath,
+    agentId: childAgentId,
+    projectId: project.id,
+    dataPath: ctx.dataPath,
   });
+  if (!launch.started) {
+    await ports.removeWorktree(repoPath, created.worktreePath).catch(() => undefined);
+    const failed = await updateState(ctx.dataPath, ctx.now, (current) =>
+      failDelegation(current, { delegationId, now: ctx.now, launchDetail: launch.detail }),
+    );
+    return { ...delegationView(failed.delegation), mcpConfigPath };
+  }
   await updateState(ctx.dataPath, ctx.now, (current) => ({
-    state: noteLaunch(current, { delegationId, pid: launch.pid, launchDetail: launch.detail }),
+    state: noteLaunch(current, {
+      delegationId,
+      pid: launch.pid,
+      processStartTicks: launch.processStartTicks ?? null,
+      launchDetail: launch.detail,
+    }),
     result: undefined,
   }));
-  let current: Delegation = { ...delegation, pid: launch.pid, launchDetail: launch.detail };
+  let current: Delegation = {
+    ...delegation,
+    branch: created.branch,
+    worktree: created.worktreePath,
+    pid: launch.pid,
+    processStartTicks: launch.processStartTicks ?? null,
+    launchDetail: launch.detail,
+  };
   let waitTimedOut = false;
   if (mode === "wait") {
     const deadline = Date.now() + timeoutMs;
@@ -373,13 +420,20 @@ async function taskStatus(ctx: DispatchContext, body: Record<string, unknown>) {
   return delegationView(delegation);
 }
 
-async function taskCancel(ctx: DispatchContext, body: Record<string, unknown>) {
+async function taskCancel(ctx: DispatchContext, body: Record<string, unknown>, ports: Ports) {
   const agentId = fieldAgent(body, ctx);
   const taskId = asString(body.taskId, "taskId");
   const step = await updateState(ctx.dataPath, ctx.now, (state) =>
     cancelDelegation(state, { delegationId: taskId, agentId, now: ctx.now, eventId: createId("evt") }),
   );
-  for (const pid of step.pids) stopPid(pid);
+  const state = await readControlPlane(ctx.dataPath, ctx.now);
+  const project = state.projects.find((item) => item.id === step.delegation.projectId);
+  for (const stop of step.stops) {
+    stopAgentProcess(stop.pid, stop.processStartTicks);
+    if (project?.localPath && stop.worktree) {
+      await ports.removeWorktree(project.localPath, stop.worktree).catch(() => undefined);
+    }
+  }
   return delegationView(step.delegation);
 }
 

@@ -40,6 +40,7 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# local control-plane state and agent worktrees
+# local control-plane state, agent worktrees, and the bundled MCP server
 .data/
 .worktrees/
+/dist/

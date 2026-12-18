@@ -18,3 +18,11 @@ export function worktreesRootFor(projectId: string, override?: string | null): s
 export function repoRoot(): string {
   return process.env.VIE_REPO_ROOT ?? process.cwd();
 }
+
+export function mcpBundlePath(): string {
+  return path.join(repoRoot(), "dist", "mcp.mjs");
+}
+
+export function tokenPath(): string {
+  return path.join(vieHome(), "token");
+}

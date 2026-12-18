@@ -3,13 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "next dev --hostname 127.0.0.1",
     "build": "next build",
-    "start": "next start",
+    "start": "next start --hostname 127.0.0.1",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "node --import ./src/test/register.mjs --experimental-strip-types --test src/control-plane/perform.test.ts src/git/worktree.test.ts",
-    "mcp": "node --experimental-strip-types src/mcp/stdio.ts"
+    "test": "node scripts/build-mcp.mjs && node --import ./src/test/register.mjs --experimental-strip-types --test src/control-plane/perform.test.ts src/control-plane/http.test.ts src/git/worktree.test.ts && node --test src/mcp/stdio.test.mjs",
+    "mcp": "node scripts/build-mcp.mjs && node dist/mcp.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
@@ -23,12 +23,13 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "esbuild": "^0.28.2",
     "eslint": "^10",
     "eslint-config-next": "16.5.3",
     "tailwindcss": "4.3.3",
     "typescript": "^5"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.6.0"
   }
 }

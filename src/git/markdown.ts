@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { ControlPlaneError } from "@/src/control-plane/errors";
 
@@ -29,5 +29,20 @@ export async function readMarkdown(root: string, relativePath: string): Promise<
 export async function writeMarkdown(root: string, relativePath: string, body: string): Promise<void> {
   const full = resolveInside(root, relativePath);
   await mkdir(path.dirname(full), { recursive: true });
+  const rootReal = await realpath(root);
+  const parentReal = await realpath(path.dirname(full));
+  if (parentReal !== rootReal && !parentReal.startsWith(`${rootReal}${path.sep}`)) {
+    throw new ControlPlaneError("invalid_path", "That path leaves the checkout.");
+  }
+  try {
+    const info = await lstat(full);
+    if (info.isSymbolicLink()) {
+      throw new ControlPlaneError("invalid_path", "That path leaves the checkout.");
+    }
+  } catch (error) {
+    if (error instanceof ControlPlaneError) throw error;
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== "ENOENT") throw error;
+  }
   await writeFile(full, body, "utf8");
 }

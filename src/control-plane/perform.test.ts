@@ -4,10 +4,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { overlappingFiles } from "@/src/lib/claims";
+import { announceClaim } from "./reduce";
 import type { Ports } from "./perform";
 import { perform } from "./perform";
 import { readControlPlane } from "./store";
 import type { DispatchContext } from "./perform";
+import type { PlaneState } from "./types";
 
 const now = "2026-12-18T15:00:00.000Z";
 
@@ -21,7 +23,7 @@ function ctx(dataPath: string): DispatchContext {
   };
 }
 
-function ports(worktree: string): Ports & { launched: number; written: string[] } {
+function ports(worktree: string, started = true): Ports & { launched: number; written: string[] } {
   const fake = {
     launched: 0,
     written: [] as string[],
@@ -36,10 +38,10 @@ function ports(worktree: string): Ports & { launched: number; written: string[] 
     },
     async launch() {
       fake.launched += 1;
-      return { started: false, detail: "test harness", pid: null };
+      return { started, detail: started ? "test harness" : "no executable", pid: null, processStartTicks: null };
     },
-    async writeMcpConfig(input: { worktreePath: string }) {
-      return path.join(input.worktreePath, ".mcp.json");
+    async writeMcpConfig() {
+      return path.join(worktree, "mcp.json");
     },
     async assertGitRepo() {
       return undefined;
@@ -142,9 +144,84 @@ test("delegate gives the child only its task, on its own branch", async () => {
     assert.equal((message as { body: string }).body, "Please leave src/data/demo.ts alone.");
     const inbox = await perform({ ...ctx(dataPath), agentId: childId }, { op: "read_messages" });
     assert.equal((inbox as { messages: unknown[] }).messages.length, 1);
+
+    await assert.rejects(
+      () =>
+        perform(ctx(dataPath), {
+          op: "task_complete",
+          taskId,
+          summary: "stolen",
+          agentId: childId,
+        }),
+      /bound to a different agent/,
+    );
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("a launch that does not start is not left working", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "vie-fail-"));
+  const dataPath = path.join(dir, "state.json");
+  const fake = ports(dir, false);
+  try {
+    await perform(ctx(dataPath), { op: "attach_checkout", localPath: dir }, fake);
+    const result = await perform(ctx(dataPath), { op: "delegate_task", task: "Try anyway." }, fake);
+    assert.equal((result as { status: string }).status, "failed");
+    assert.equal(fake.launched, 1);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("a file claimed in another project is not an overlap", () => {
+  const stamp = "2026-12-18T15:00:00.000Z";
+  const later = "2026-12-18T19:00:00.000Z";
+  const agent = {
+    id: "agt_a",
+    kind: "claude-code" as const,
+    employeeId: "emp",
+    status: "active" as const,
+    projectId: "prj_a",
+    branch: "agent/claude-code/agt_a",
+    worktree: "/tmp/a",
+    parentAgentId: null,
+  };
+  const state: PlaneState = {
+    employees: [{ id: "emp", name: "Alex", handle: "Alex-saldo" }],
+    projects: [
+      { id: "prj_a", name: "A", repoUrl: "https://example.com/a", defaultBranch: "main", localPath: "/tmp/a" },
+      { id: "prj_b", name: "B", repoUrl: "https://example.com/b", defaultBranch: "main", localPath: "/tmp/b" },
+    ],
+    agents: [agent, { ...agent, id: "agt_b", projectId: "prj_b", branch: "agent/claude-code/agt_b", worktree: "/tmp/b" }],
+    claims: [
+      {
+        id: "clm_b",
+        agentId: "agt_b",
+        projectId: "prj_b",
+        branch: "agent/claude-code/agt_b",
+        files: ["README.md"],
+        mode: "warning",
+        createdAt: stamp,
+        expiresAt: later,
+      },
+    ],
+    tasks: [],
+    events: [],
+    handoffs: [],
+    pullRequestOverlaps: [],
+    delegations: [],
+    messages: [],
+  };
+  const step = announceClaim(state, {
+    agentId: "agt_a",
+    projectId: "prj_a",
+    files: ["README.md"],
+    now: stamp,
+    claimId: "clm_a",
+    eventId: "evt_a",
+  });
+  assert.equal(step.state.events.some((event) => event.kind === "overlap_warning"), false);
 });
 
 test("plan claim, hand, and release change the owner", async () => {
@@ -180,7 +257,7 @@ test("markdown writes land in the agent worktree after a claim", async () => {
   try {
     await perform(ctx(dataPath), { op: "attach_checkout", localPath: dir }, fake);
     const registered = await perform(
-      ctx(dataPath),
+      { ...ctx(dataPath), agentId: null },
       { op: "register_agent", employeeId: "emp_alex", kind: "codex" },
       fake,
     );
