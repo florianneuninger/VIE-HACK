@@ -130,6 +130,10 @@ function findNode(searchPath) {
   );
 }
 
+function onPath(searchPath, name) {
+  return searchPath.split(path.delimiter).some((dir) => dir && fs.existsSync(path.join(dir, name)));
+}
+
 function serverEnv(searchPath, port) {
   const env = { ...process.env, PATH: searchPath, VIE_REPO_ROOT: REPO_ROOT, PORT: String(port) };
   // The desktop is the local tool. These switch the server to the published copy.
@@ -406,6 +410,20 @@ function createMainWindow() {
       openOutside(url);
     }
   });
+  win.webContents.on("did-finish-load", () => {
+    const url = win.webContents.getURL();
+    if (!isOwnUrl(url)) return;
+    void win.webContents
+      .executeJavaScript("typeof window.vie === 'object' && typeof window.vie.pickFolder === 'function'")
+      .then((bridge) => record(`\nloaded: ${url} (bridge ${bridge ? "ready" : "missing"})\n`))
+      .catch(() => record(`\nloaded: ${url}\n`));
+  });
+  win.webContents.on("did-fail-load", (_event, code, description, url) => {
+    if (code !== -3) record(`\nload failed: ${url} (${code} ${description})\n`);
+  });
+  win.webContents.on("console-message", (event) => {
+    if (event.level === "error") record(`renderer error: ${event.message}\n`);
+  });
   win.webContents.on("render-process-gone", (_event, details) => {
     record(`\nrenderer gone: ${details.reason}\n`);
     if (!quitting && details.reason !== "clean-exit") void win.loadURL(`${serverOrigin()}/workspace`);
@@ -557,6 +575,7 @@ async function boot() {
     const searchPath = fullPath();
     const nodeBin = findNode(searchPath);
     record(`node: ${nodeBin}\n`);
+    record(`on PATH: ${["git", "claude", "codex", "grok"].map((name) => `${name} ${onPath(searchPath, name) ? "yes" : "no"}`).join(", ")}\n`);
     const port = await freePort();
     const env = serverEnv(searchPath, port);
     const nextBin = await prepare(nodeBin, env);

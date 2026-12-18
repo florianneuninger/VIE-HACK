@@ -28,6 +28,23 @@ Claude Code, Codex und Grok Build bleiben die Agents. Prompts werden nicht gespe
 
 Die App in diesem Repository hat zwei Teile. `/` ist ein statisches Beispiel der Web-Ansicht. `/workspace` liest und ändert den gemeinsamen Stand über `/api/control-plane`: Claims, Plan, Nachrichten, und ein Git-Worktree pro Agent. Der Dev-Server hört auf `127.0.0.1`. Lesen bleibt auf localhost. Schreiben braucht `application/json` und das Token in `~/.vie/vie-hack/token`. Einen Agent starten, einen Checkout anhängen und einen Prozess beenden geht nur über MCP (`npm run mcp`). Der Produktname ist **TBD**. VIE HACK ist das Repository und der Hackathon. Die Produktspezifikation steht auf Deutsch in [SPEC.md](./SPEC.md). Erscheinungsbild: [BRAND_GUIDE.md](./BRAND_GUIDE.md).
 
+## Desktop app
+
+```bash
+npm install
+npm run desktop
+```
+
+`npm run desktop` opens the workspace in its own window. It needs Node.js 22.6 or newer on your PATH and runs from this checkout.
+
+The first start downloads Electron if npm skipped it, builds the agent tools (`dist/mcp.mjs`) and the app (`next build`), which takes about a minute, and shows a small "Starting the workspace…" window meanwhile. Later starts reuse the build, and build again only when files in `app/`, `src/`, `brand/`, `public/` or the package files changed. `npm run desktop:rebuild` forces a build. `npm run desktop:dev` runs `next dev` instead, with hot reload.
+
+The window loads `/workspace` from a server on a free `127.0.0.1` port, so nothing is reachable from the network. The server gets your login shell's PATH, so `git`, `claude`, `codex` and `grok` are found even when the app is opened from the Dock. **File › Setup…** (⌘,) opens `/workspace/setup`. Closing the app stops the server.
+
+State is shared with `npm run dev`: the board is `~/.vie/vie-hack/control-plane.json`, the write token `~/.vie/vie-hack/token`, agent worktrees `~/.vie/vie-hack/worktrees/`. The server log is `~/.vie/vie-hack/logs/desktop-server.log` (**File › Open server log**). If the server does not start, the window shows the last lines of that log, with **Try again**.
+
+The product name is TBD, so the window and menu say VIE HACK.
+
 ## Sample / Beispiel
 
 ```bash
