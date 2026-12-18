@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
 import { mkdir, link, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -15,6 +16,22 @@ async function sleep(ms: number): Promise<void> {
 }
 
 const STALE_LOCK_MS = 10_000;
+
+export type BoardStage = "production" | "preview";
+
+const boardStage = new AsyncLocalStorage<BoardStage>();
+
+/** Preview and production keep separate board rows. Local file calls leave this unset. */
+export function withBoardStage<T>(stage: BoardStage, body: () => Promise<T>): Promise<T> {
+  return boardStage.run(stage, body);
+}
+
+export function boardDocument(stage: BoardStage | null, published: boolean): { id: string; lock: number } {
+  if (stage === "preview") return { id: "vie-preview", lock: 7272743 };
+  if (stage === "production") return { id: "vie", lock: 7272742 };
+  if (published) throw new ControlPlaneError("forbidden", "This board has no stage.");
+  return { id: "vie", lock: 7272742 };
+}
 
 /** The lock appears only after its contents exist, via link(2). Returns the token we wrote. */
 async function acquireLock(lock: string): Promise<string | null> {
@@ -128,31 +145,42 @@ function asPlane(raw: unknown, now: string): PlaneState {
 
 async function inDatabase<T>(now: string, read: (state: PlaneState) => { next: PlaneState; result: T }): Promise<T> {
   const { withPlaneDocument } = await import("../lib/db");
-  return withPlaneDocument((raw) => read(asPlane(raw, now)));
+  const published = (process.env.CURSOR_APP_ID?.trim() ?? "") !== "";
+  const document = boardDocument(boardStage.getStore() ?? null, published);
+  return withPlaneDocument((raw) => read(asPlane(raw, now)), document);
+}
+
+function inStage<T>(stage: BoardStage | undefined, body: () => Promise<T>): Promise<T> {
+  return stage ? withBoardStage(stage, body) : body();
 }
 
 export async function updateState<T>(
   file: string,
   now: string,
   change: (state: PlaneState) => Mutation<T>,
+  stage?: BoardStage,
 ): Promise<T> {
-  if (planeInDatabase()) {
-    return inDatabase(now, (current) => {
+  return inStage(stage, async () => {
+    if (planeInDatabase()) {
+      return inDatabase(now, (current) => {
+        const mutation = change(current);
+        return { next: mutation.state, result: mutation.result };
+      });
+    }
+    return withLock(file, async () => {
+      const current = await readState(file, now);
       const mutation = change(current);
-      return { next: mutation.state, result: mutation.result };
+      await writeState(file, mutation.state);
+      return mutation.result;
     });
-  }
-  return withLock(file, async () => {
-    const current = await readState(file, now);
-    const mutation = change(current);
-    await writeState(file, mutation.state);
-    return mutation.result;
   });
 }
 
-export async function readControlPlane(file: string, now: string): Promise<PlaneState> {
-  if (planeInDatabase()) {
-    return inDatabase(now, (current) => ({ next: current, result: current }));
-  }
-  return withLock(file, () => readState(file, now));
+export async function readControlPlane(file: string, now: string, stage?: BoardStage): Promise<PlaneState> {
+  return inStage(stage, async () => {
+    if (planeInDatabase()) {
+      return inDatabase(now, (current) => ({ next: current, result: current }));
+    }
+    return withLock(file, () => readState(file, now));
+  });
 }

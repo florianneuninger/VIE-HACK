@@ -4,7 +4,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { ControlPlaneError } from "./errors";
-import { readControlPlane } from "./store";
+import { boardDocument, readControlPlane } from "./store";
+
+test("preview uses its own board", () => {
+  assert.deepEqual(boardDocument("preview", true), { id: "vie-preview", lock: 7272743 });
+  assert.deepEqual(boardDocument("production", true), { id: "vie", lock: 7272742 });
+  assert.throws(() => boardDocument(null, true), (error: unknown) => error instanceof ControlPlaneError);
+});
 
 const now = "2026-12-18T15:00:00.000Z";
 

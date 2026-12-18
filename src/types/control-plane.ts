@@ -32,6 +32,8 @@ export interface Employee {
   name: string;
   /** GitHub login, without the @. */
   handle: string;
+  /** Cursor account `sub` from the signed identity. Display name and email do not grant this. */
+  cursorSub?: string | null;
 }
 
 export interface CodingAgent {

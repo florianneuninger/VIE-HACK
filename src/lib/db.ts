@@ -37,6 +37,7 @@ export async function sql<T = Record<string, unknown>>(text: string, params: unk
 /** One transaction for the board. The published app uses this instead of a file. */
 export async function withPlaneDocument<T>(
   change: (current: unknown | null) => { next: unknown; result: T },
+  document: { id: string; lock: number } = { id: "vie", lock: 7272742 },
 ): Promise<T> {
   if (databaseUrl === "") {
     if (published && !building()) {
@@ -48,14 +49,14 @@ export async function withPlaneDocument<T>(
   const client = await cache.dbPool.connect();
   try {
     await client.query("begin");
-    await client.query("select pg_advisory_xact_lock($1)", [7272742]);
-    const existing = await client.query<{ document: unknown }>("select document from control_plane where id = $1", ["vie"]);
+    await client.query("select pg_advisory_xact_lock($1)", [document.lock]);
+    const existing = await client.query<{ document: unknown }>("select document from control_plane where id = $1", [document.id]);
     const raw = existing.rows[0]?.document ?? null;
     const current = typeof raw === "string" ? (JSON.parse(raw) as unknown) : raw;
     const { next, result } = change(current);
     await client.query(
       "insert into control_plane (id, document) values ($1, $2::jsonb) on conflict (id) do update set document = excluded.document",
-      ["vie", JSON.stringify(next)],
+      [document.id, JSON.stringify(next)],
     );
     await client.query("commit");
     return result;
