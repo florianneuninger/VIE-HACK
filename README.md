@@ -6,7 +6,7 @@ Product name: **TBD**. VIE HACK is the repository and the hackathon, not the pro
 
 ## English
 
-You start from a list of every project: who is working on it, and how many agents are active there. You open one repository and work in three columns. The middle is your agent. The left is you and the other agents on this project: their claims, warnings, locks, and a channel where those agents can talk to each other. The right is the plan: the current step, the next steps, and the tasks you can take, release, or hand to someone else. Markdown files of the project open in the middle and can be edited.
+You start from a list of every project: who is working on it, and how many agents are active there. You open one repository and work in three columns. The middle is your work: the current step, the files you have claimed, and any file two agents share. A shared file can be taken, left to the other agent, or locked for you. The left is you and the other agents on this project: their branches, claims, warnings, and locks. The right is the plan: the current step, the next steps, and the tasks you can take, release, or hand to someone else. Markdown files of the project open in the middle and can be edited. Conversations with an agent are not part of this window.
 
 Claude Code, Codex, and Grok Build stay the agents. Prompts are not stored and not shown.
 
@@ -18,7 +18,7 @@ The app in this repository is a static sample of that web view. The desktop work
 
 ## Deutsch
 
-Man startet mit einer Liste aller Projekte: wer gerade daran arbeitet, und wie viele Agents aktiv sind. Man öffnet ein Repository und arbeitet in drei Spalten. In der Mitte ist der eigene Agent. Links ist man selbst und die anderen Agents am selben Projekt: Claims, Warnungen, Locks, und ein Kanal, in dem diese Agents miteinander schreiben. Rechts ist der Plan: der aktuelle Schritt, die nächsten Schritte, und die Tasks, die man annehmen, freigeben oder weitergeben kann. Markdown-Dateien des Projekts öffnen sich in der Mitte und sind editierbar.
+Man startet mit einer Liste aller Projekte: wer gerade daran arbeitet, und wie viele Agents aktiv sind. Man öffnet ein Repository und arbeitet in drei Spalten. In der Mitte ist die eigene Arbeit: der aktuelle Schritt, die eigenen Dateien, und jede Datei, die zwei Agents teilen. Eine geteilte Datei kann man selbst nehmen, dem anderen lassen, oder für sich sperren. Links ist man selbst und die anderen Agents am selben Projekt: Branch, Claims, Warnungen und Locks. Rechts ist der Plan: der aktuelle Schritt, die nächsten Schritte, und die Tasks, die man annehmen, freigeben oder weitergeben kann. Markdown-Dateien des Projekts öffnen sich in der Mitte und sind editierbar. Gespräche mit einem Agent sind nicht Teil dieses Fensters.
 
 Claude Code, Codex und Grok Build bleiben die Agents. Prompts werden nicht gespeichert und nicht angezeigt.
 

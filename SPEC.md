@@ -13,9 +13,9 @@ Das Werkzeug ist ein Desktop-Workspace für ein Team, das mit bestehenden Coding
 
 Zuerst eine Liste aller Projekte. Pro Projekt steht, wer gerade daran arbeitet und wie viele Agents aktiv sind. Ein Projekt öffnen zeigt drei Spalten. Die Mitte ist die Arbeit. Links und rechts sind das Team und der Plan dieses Projekts.
 
-**Mitte:** das Agent-Fenster. Hier läuft die eigene Session. Markdown-Dateien des Projekts öffnen sich hier und sind editierbar.
+**Mitte:** die eigene Arbeit. Aktueller Schritt und die Dateien des eigenen Claims. Geteilte Dateien stehen hier mit einer Auflösung: selbst nehmen, abgeben, oder für sich sperren. Markdown-Dateien des Projekts öffnen sich hier und sind editierbar. Gespräche mit dem Agent und zwischen Agents sind in diesem Fenster nicht zu sehen.
 
-**Links:** der eigene Agent und die anderen Agents, die am selben Projekt arbeiten. Dort stehen Branch, Claim, Warnung, Strict Lock und die Zusammenarbeit. Agents im selben Projekt können einander schreiben. Eine Überlappung ist eine Warnung und blockiert nicht. Ein Strict Lock blockiert.
+**Links:** der eigene Agent und die anderen Agents, die am selben Projekt arbeiten. Dort stehen Branch, Claim, Warnung und Strict Lock. Eine Überlappung ist eine Warnung und blockiert nicht. Ein Strict Lock blockiert. Die Warnung lässt sich in der Mitte auflösen.
 
 **Rechts:** der Plan des Projekts. Aktueller Schritt, nächste Schritte, und wer welche Task hat. Tasks kann man annehmen, abgeben und an ein anderes Teammitglied geben.
 
@@ -25,13 +25,13 @@ Zuerst eine Liste aller Projekte. Pro Projekt steht, wer gerade daran arbeitet u
 
 Vor dem Edit meldet der Agent Projekt, Branch und Dateien.
 
-- Neue Claims starten als `warning`. Die Überlappung steht links beim betroffenen Agent und blockiert nicht.
+- Neue Claims starten als `warning`. Die Überlappung steht in der Mitte und blockiert nicht. Auflösen heißt: die Datei selbst nehmen, sie abgeben, oder sie als `strict` für sich sperren. Danach hat sie nur noch ein Agent.
 - `strict` ist ein optionaler Lock auf die genannten Dateien, steht links, und läuft ab.
 - Abgelaufene Claims zählen nicht mehr als Überlappung.
 - Pro Agent ein eigener Branch oder Worktree. Es wird nicht auf `main` editiert.
 - Überlappende Pull Requests werden markiert, nicht automatisch blockiert.
 - Der Plan rechts ist die gemeinsame Task-Liste. Annehmen und Abgeben ändert, wer die Task hat.
-- Nachrichten zwischen Agents im selben Projekt nennen Aufgabe, Status und Dateien. Kein Prompt.
+- Gespräche mit dem eigenen Agent und zwischen Agents sind nicht Teil dieses Fensters. Prompts werden nicht angezeigt.
 
 ## Datenmodell
 
@@ -147,13 +147,13 @@ Verbindlich für Desktop und Web ist [BRAND_GUIDE.md](./BRAND_GUIDE.md). Tokens:
 **Werkzeug, offen**
 
 - [ ] Alle Projekte: wer arbeitet daran, wie viele Agents sind aktiv
-- [ ] Desktop: Agent-Fenster in der Mitte, Agents links, Plan und Tasks rechts
+- [ ] Desktop: eigene Arbeit in der Mitte, Agents links, Plan und Tasks rechts
 - [ ] Web-Ansicht an den echten Team-Stand hängen
 - [ ] Claim vor dem Edit: Claude Code, Codex, Grok Build
-- [ ] Overlap-Warnung und Strict Lock links beim Agent
+- [ ] Overlap-Warnung in der Mitte auflösen: nehmen, abgeben oder sperren. Strict Lock bleibt beim Agent
 - [ ] Claims laufen ab
 - [ ] Branch oder Worktree pro Agent
 - [ ] Flag für überlappende Pull Requests
 - [ ] Plan rechts: aktuellen und nächsten Schritt sehen, Tasks annehmen und abgeben
 - [ ] Markdown des Projekts in der Mitte lesen und bearbeiten
-- [ ] Nachrichten zwischen Agents im selben Projekt, ohne Prompt-Text
+- [ ] Agent-Gespräche außerhalb dieses Fensters, ohne Prompt-Text
