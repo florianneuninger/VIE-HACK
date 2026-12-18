@@ -45,7 +45,6 @@ type Pending =
 export default function Ui() {
   const [theme, setTheme] = useState<ThemeName>("light");
   const [projects, setProjects] = useState<Project[]>([]);
-  const [token, setToken] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [statusMessage, setStatusMessage] = useState("Loading projects.");
   const [openId, setOpenId] = useState<string | null>(null);
@@ -63,7 +62,7 @@ export default function Ui() {
 
   const project = projects.find((item) => item.id === openId) ?? null;
 
-  async function loadProjects(writeToken: string) {
+  async function loadProjects() {
     const listResponse = await fetch("/api/control-plane");
     if (!listResponse.ok) throw new Error("The project list failed.");
     const list = (await listResponse.json()) as { projects: Array<{ id: string; name: string; people: LiveEmployee[] }> };
@@ -71,10 +70,13 @@ export default function Ui() {
     for (const item of list.projects) {
       const response = await fetch(`/api/control-plane?projectId=${encodeURIComponent(item.id)}`);
       if (!response.ok) throw new Error(`Could not open ${item.name}.`);
-      const board = (await response.json()) as LiveBoard;
-      next.push(boardToProject(board, item.people, viewerId(item.people, board.agents)));
+      const board = (await response.json()) as LiveBoard & { viewerEmployeeId?: string | null };
+      const you =
+        typeof board.viewerEmployeeId === "string"
+          ? board.viewerEmployeeId
+          : viewerId(item.people, board.agents);
+      next.push(boardToProject(board, item.people, you));
     }
-    setToken(writeToken);
     setProjects(next);
   }
 
@@ -82,10 +84,10 @@ export default function Ui() {
     let cancelled = false;
     async function load() {
       const session = await fetch("/api/control-plane/session");
-      const payload = (await session.json()) as { token?: string; error?: string };
-      if (!session.ok || !payload.token) throw new Error(payload.error ?? "The control plane did not share a token.");
+      const payload = (await session.json()) as { authenticated?: boolean; error?: string };
+      if (!session.ok || payload.authenticated !== true) throw new Error(payload.error ?? "The control plane did not accept this page.");
       if (cancelled) return;
-      await loadProjects(payload.token);
+      await loadProjects();
       if (!cancelled) setStatusMessage("");
     }
     load().catch((error: unknown) => {
@@ -173,13 +175,9 @@ export default function Ui() {
   }
 
   async function write(body: Record<string, unknown>, announcement: string) {
-    if (!token) {
-      setStatusMessage("The control plane token is missing.");
-      return;
-    }
     const response = await fetch("/api/control-plane", {
       method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
     });
     const payload = (await response.json()) as { error?: string; body?: string };
@@ -187,7 +185,7 @@ export default function Ui() {
       setStatusMessage(payload.error ?? "The control plane refused that change.");
       return;
     }
-    await loadProjects(token);
+    await loadProjects();
     setSettledNote(announcement);
     setStatusMessage(announcement);
     setPending(null);
@@ -308,13 +306,13 @@ export default function Ui() {
   }
 
   async function openDoc(path: string) {
-    if (!project || !token) return;
+    if (!project) return;
     setDocPath(path);
     setDocMode("preview");
     setTab("doc");
     const response = await fetch("/api/control-plane", {
       method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      headers: { "content-type": "application/json" },
       body: JSON.stringify({ op: "read_markdown", path, projectId: project.id }),
     });
     const payload = (await response.json()) as { body?: string; error?: string };
