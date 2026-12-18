@@ -16,10 +16,14 @@ export function MetaRail(props: {
   harness: Harness;
   onHarness: (harness: Harness) => void;
   onStart: () => void;
+  unavailable?: Partial<Record<Harness, string>>;
+  options?: Harness[];
+  starting?: boolean;
   onSelectAgent: (agentId: string) => void;
   onOpenPlan: () => void;
 }) {
-  const { project, chatAgentId, harness, onHarness, onStart, onSelectAgent, onOpenPlan } = props;
+  const { project, chatAgentId, harness, onHarness, onStart, unavailable, options, starting, onSelectAgent, onOpenPlan } = props;
+  const pickable = options && options.length > 0 ? options : harnesses;
   const selected = findAgent(project, chatAgentId ?? undefined);
   const task = selected?.agent.taskId ? project.tasks.find((item) => item.id === selected.agent.taskId) : undefined;
   const counts = openTaskCount(project.tasks);
@@ -148,16 +152,25 @@ export function MetaRail(props: {
             {you ? (
               <fieldset style={{ border: 0, margin: "8px 0 0", padding: 0, display: "flex", flexDirection: "column", gap: 8 }}>
                 <legend style={{ padding: 0, fontSize: 13, fontWeight: 600, color: "var(--fg2)" }}>Harness</legend>
-                {harnesses.map((option) => (
-                  <label key={option} style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 32, fontSize: 14 }}>
-                    <input type="radio" name={`meta-harness-${project.id}`} checked={harness === option} onChange={() => onHarness(option)} />
+                {pickable.map((option) => (
+                  <label key={option} style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 32, fontSize: 14, opacity: unavailable?.[option] ? 0.55 : 1 }}>
+                    <input
+                      type="radio"
+                      name={`meta-harness-${project.id}`}
+                      checked={harness === option}
+                      disabled={Boolean(unavailable?.[option])}
+                      onChange={() => onHarness(option)}
+                    />
                     {option}
+                    {unavailable?.[option] ? <span style={{ marginLeft: "auto", fontSize: 12, color: "var(--fg2)" }}>{unavailable[option]}</span> : null}
                   </label>
                 ))}
-                <button type="button" onClick={onStart} style={linkButton}>
-                  Start agent
+                <button type="button" onClick={onStart} disabled={Boolean(starting) || Boolean(unavailable?.[harness])} style={linkButton}>
+                  {starting ? "Starting…" : "Start agent"}
                 </button>
-                <p style={quiet}>Each agent gets its own branch. This sample does not connect to a harness.</p>
+                <p style={quiet}>
+                  Each agent gets its own branch and worktree. You talk to it here, in the app. <a href="/workspace/setup">Set up harnesses</a>
+                </p>
               </fieldset>
             ) : (
               <p style={quiet}>You are not on this project, so you cannot start an agent here.</p>
@@ -173,6 +186,8 @@ export function MetaRail(props: {
             harness={harness}
             onHarness={onHarness}
             onStart={onStart}
+            unavailable={unavailable}
+            options={options}
             onSelectAgent={onSelectAgent}
           />
         </Disclosure>

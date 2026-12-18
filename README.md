@@ -2,7 +2,7 @@
 
 Desktop workspace for a team that codes with Claude Code, Codex, and Grok Build. [Imploa AI](https://imploa.ai/). Hackathon 18.12.2026.
 
-Product name: **TBD**. VIE HACK is the repository and the hackathon, not the product name.
+Product name: **Crowd Controll**. VIE HACK is the repository and the hackathon.
 
 ## English
 
@@ -14,7 +14,7 @@ Claude Code, Codex, and Grok Build stay the agents. Prompts are not stored and n
 
 **Web** is the same state when you are away from the checkout. It is for reading.
 
-The app in this repository is a static sample of that web view. The desktop workspace is not built yet. The product spec is [SPEC.md](./SPEC.md), in German. Visual rules: [BRAND_GUIDE.md](./BRAND_GUIDE.md).
+The app in this repository has two parts. `/` is a static sample of the web view. `/workspace` reads and updates the shared control plane at `/api/control-plane`: claims, plan, messages, and one git worktree per agent. The dev server listens on `127.0.0.1`. Reads stay on localhost. Writes need `application/json` and the token in `~/.vie/vie-hack/token`. Adding a project, setting up harnesses, and starting or stopping an agent happen in the desktop app (**Setup** and the workspace), and over MCP (`npm run mcp`). The product spec is [SPEC.md](./SPEC.md), in German. Visual rules: [BRAND_GUIDE.md](./BRAND_GUIDE.md).
 
 ## Deutsch
 
@@ -26,7 +26,26 @@ Claude Code, Codex und Grok Build bleiben die Agents. Prompts werden nicht gespe
 
 **Web** zeigt denselben Stand, wenn man nicht im Checkout ist. Die Ansicht ist zum Lesen.
 
-Die App in diesem Repository ist ein statisches Beispiel dieser Web-Ansicht. Der Desktop-Workspace ist noch nicht gebaut. Der Produktname ist **TBD**. VIE HACK ist das Repository und der Hackathon. Die Produktspezifikation steht auf Deutsch in [SPEC.md](./SPEC.md). Erscheinungsbild: [BRAND_GUIDE.md](./BRAND_GUIDE.md).
+Die App in diesem Repository hat zwei Teile. `/` ist ein statisches Beispiel der Web-Ansicht. `/workspace` liest und ändert den gemeinsamen Stand über `/api/control-plane`: Claims, Plan, Nachrichten, und ein Git-Worktree pro Agent. Der Dev-Server hört auf `127.0.0.1`. Lesen bleibt auf localhost. Schreiben braucht `application/json` und das Token in `~/.vie/vie-hack/token`. Projekte hinzufügen, Harnesses einrichten und Agents starten oder stoppen geht in der Desktop-App unter **Setup** und im Workspace, außerdem über MCP (`npm run mcp`). Der Produktname ist **Crowd Controll**. VIE HACK ist das Repository und der Hackathon. Die Produktspezifikation steht auf Deutsch in [SPEC.md](./SPEC.md). Erscheinungsbild: [BRAND_GUIDE.md](./BRAND_GUIDE.md).
+
+## Desktop app
+
+```bash
+npm install
+npm run desktop
+```
+
+`npm run desktop` opens the workspace in its own window. It needs Node.js 22.6 or newer on your PATH and runs from this checkout.
+
+The first start downloads Electron if npm skipped it, builds the agent tools (`dist/mcp.mjs`) and the app (`next build`), which takes about a minute, and shows a small "Starting the workspace…" window meanwhile. Later starts reuse the build, and build again only when files in `app/`, `src/`, `brand/`, `public/` or the package files changed. `npm run desktop:rebuild` forces a build. `npm run desktop:dev` runs `next dev` instead, with hot reload.
+
+The window loads `/workspace` from a server on a free `127.0.0.1` port, so nothing is reachable from the network. The server gets your login shell's PATH, so `git`, `claude`, `codex` and `grok` are found even when the app is opened from the Dock. **File › Setup…** (⌘,) opens `/workspace/setup`. Closing the app stops the server.
+
+State is shared with `npm run dev`: the board is `~/.vie/vie-hack/control-plane.json`, the write token `~/.vie/vie-hack/token`, agent worktrees `~/.vie/vie-hack/worktrees/`. The server log is `~/.vie/vie-hack/logs/desktop-server.log` (**File › Open server log**). If the server does not start, the window shows the last lines of that log, with **Try again**.
+
+`npm run desktop:pack` makes `dist-desktop/Crowd Controll.app` (macOS, about a second, ad-hoc signed for this machine). Add `-- --install` to copy it to `~/Applications`. The .app holds only the Electron shell and runs the workspace from the checkout it was packed in, so keep the checkout where it is, and pack again if you move it.
+
+The product name is in `src/product.ts`, `desktop/main.cjs`, `desktop/pack.cjs` and `package.json` (`productName`).
 
 ## Sample / Beispiel
 
@@ -41,7 +60,12 @@ npm run dev
 npm run build
 npm run typecheck
 npm run lint
+npm run e2e
 ```
+
+`npm run e2e` builds the app, starts it on `127.0.0.1` with its own checkout and control-plane file, and runs the real flows: open a project, claim and hand a task, settle a shared file, and start a child agent in its own worktree. The browser opens `/` and `/workspace`, and Take on a live task updates the plan.
+
+`npm run e2e` baut die App, startet sie auf `127.0.0.1` mit eigenem Checkout und eigener Stand-Datei, und läuft die echten Abläufe: Projekt öffnen, Task übernehmen und weitergeben, eine geteilte Datei klären, und ein Kind in seinem eigenen Worktree starten. Der Browser öffnet `/` und `/workspace`, und Take auf einem echten Task ändert den Plan.
 
 Sample stack: Next.js (App Router), TypeScript, Tailwind CSS v4, Instrument Sans. Tokens and logos: `brand/`, `public/brand/`.
 

@@ -6,6 +6,7 @@ import { ConfirmDialog } from "./confirm";
 import { ProjectsScreen } from "./projects";
 import { PlanColumn } from "./plan";
 import { ChatBar, GraphView, MainColumn } from "./main";
+import { useAgentChat } from "./agent-chat";
 import { MetaRail } from "./meta";
 import { ProjectHeader, type ProjectView } from "./header";
 import { Sidebar } from "./sidebar";
@@ -15,16 +16,12 @@ import {
   describeReleaseTask,
   describeSettle,
   describeTakeTask,
-  handoffTask,
-  releaseTask,
-  settleClaim,
-  takeTask,
-  type ActionResult,
   type ConfirmCopy,
   type SettleAction,
 } from "@/src/workspace/actions";
-import { cloneProjects } from "@/src/workspace/sample";
-import type { Agent, ChatItem, Harness, PlanChange, Project, ThemeName } from "@/src/workspace/types";
+import { boardToProject, viewerId, type LiveBoard, type LiveEmployee } from "@/src/workspace/live";
+import { LaunchNotice, useStartAgent } from "./setup/start-agent";
+import type { Harness, PlanChange, Project, ThemeName } from "@/src/workspace/types";
 
 const THEME_STORAGE_KEY = "vie-workspace-theme";
 
@@ -52,10 +49,10 @@ type Pending =
 
 export default function Ui() {
   const [theme, setTheme] = useState<ThemeName>("light");
-  const [projects, setProjects] = useState(cloneProjects);
+  const [projects, setProjects] = useState<Project[]>([]);
   const [pending, setPending] = useState<Pending | null>(null);
   const [undo, setUndo] = useState<{ announcement: string; projects: Project[] } | null>(null);
-  const [statusMessage, setStatusMessage] = useState("");
+  const [statusMessage, setStatusMessage] = useState("Loading projects.");
   const [openId, setOpenId] = useState<string | null>(null);
   const [chatAgentId, setChatAgentId] = useState<string | null>(null);
   const [harness, setHarness] = useState<Harness>("Claude Code");
@@ -73,6 +70,56 @@ export default function Ui() {
   const [showGraph, setShowGraph] = useState(false);
 
   const project = projects.find((item) => item.id === openId) ?? null;
+  const starter = useStartAgent({
+    onStarted: async (agentId) => {
+      await loadProjects();
+      setChatAgentId(agentId);
+      setView("workspace");
+    },
+    onMessage: setStatusMessage,
+    redirectOnFirstRun: true,
+  });
+
+  const ownAgent =
+    project && chatAgentId ? project.people.find((person) => person.isYou)?.agents.find((agent) => agent.id === chatAgentId) : undefined;
+  const agentChat = useAgentChat(ownAgent ? ownAgent.id : null);
+
+  async function loadProjects() {
+    const listResponse = await fetch("/api/control-plane");
+    if (!listResponse.ok) throw new Error("The project list failed.");
+    const list = (await listResponse.json()) as { projects: Array<{ id: string; name: string; people: LiveEmployee[] }> };
+    const next: Project[] = [];
+    for (const item of list.projects) {
+      const response = await fetch(`/api/control-plane?projectId=${encodeURIComponent(item.id)}`);
+      if (!response.ok) throw new Error(`Could not open ${item.name}.`);
+      const board = (await response.json()) as LiveBoard & { viewerEmployeeId?: string | null };
+      const you = typeof board.viewerEmployeeId === "string" ? board.viewerEmployeeId : viewerId(item.people, board.agents);
+      next.push(boardToProject(board, item.people, you));
+    }
+    setProjects(next);
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      const session = await fetch("/api/control-plane/session");
+      const payload = (await session.json()) as { authenticated?: boolean; error?: string };
+      if (!session.ok || payload.authenticated !== true) throw new Error(payload.error ?? "The control plane did not accept this page.");
+      if (cancelled) return;
+      await loadProjects();
+      if (!cancelled) setStatusMessage("");
+    }
+    load().catch((error: unknown) => {
+      if (!cancelled) setStatusMessage(error instanceof Error ? error.message : "The control plane failed.");
+    });
+    const timer = window.setInterval(() => {
+      if (!cancelled && document.visibilityState === "visible") void loadProjects().catch(() => undefined);
+    }, 5000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, []);
 
   useEffect(() => {
     const media = window.matchMedia("(prefers-color-scheme: dark)");
@@ -169,37 +216,54 @@ export default function Ui() {
     setDraft("");
   }
 
-  function openDoc(path: string) {
+  async function openDoc(path: string) {
     if (!project) return;
-    const doc = project.docs.find((item) => item.path === path);
     setDocPath(path);
-    setDocDraft(doc?.body ?? "");
-    setDocSaved(doc?.body ?? "");
     setDocMode("preview");
     setView("readme");
+    const response = await fetch("/api/control-plane", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ op: "read_markdown", path, projectId: project.id, ...(chatAgentId ? { agentId: chatAgentId } : {}) }),
+    });
+    const payload = (await response.json()) as { body?: string; error?: string };
+    if (!response.ok) {
+      setDocDraft("");
+      setDocSaved("");
+      setStatusMessage(payload.error ?? "The file could not be read.");
+      return;
+    }
+    setDocDraft(payload.body ?? "");
+    setDocSaved(payload.body ?? "");
   }
 
   function showReadme() {
     if (!project) return;
     if (!docPath) {
       const doc = project.docs.find((item) => item.path === "README.md") ?? project.docs[0];
-      if (doc) {
-        setDocPath(doc.path);
-        setDocDraft(doc.body);
-        setDocSaved(doc.body);
-        setDocMode("preview");
-      }
+      void openDoc(doc?.path ?? "README.md");
+      return;
     }
     setView("readme");
   }
 
-  function commit(result: ActionResult) {
-    if (!result.announcement) return;
-    setUndo({ announcement: result.announcement, projects });
-    setProjects((current) => current.map((item) => (item.id === result.project.id ? result.project : item)));
-    setSettledNote(result.announcement);
-    setStatusMessage(result.announcement);
+  async function write(body: Record<string, unknown>, announcement: string) {
+    const response = await fetch("/api/control-plane", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const payload = (await response.json()) as { error?: string; body?: string };
+    if (!response.ok) {
+      setStatusMessage(payload.error ?? "The control plane refused that change.");
+      setPending(null);
+      return;
+    }
+    await loadProjects();
+    setSettledNote(announcement);
+    setStatusMessage(announcement);
     setPending(null);
+    return payload;
   }
 
   function requestSettle(action: SettleAction, path: string) {
@@ -232,19 +296,31 @@ export default function Ui() {
 
   function confirmPending() {
     if (!project || !pending) return;
+    const task = project.tasks.find((item) => item.id === ("taskId" in pending ? pending.taskId : ""));
     if (pending.kind === "settle") {
-      commit(settleClaim(project, pending.agentId, pending.path, pending.action));
+      void write(
+        { op: "resolve_conflict", action: pending.action, path: pending.path, agentId: pending.agentId, projectId: project.id },
+        pending.copy.confirmLabel,
+      );
       return;
     }
     if (pending.kind === "take-task") {
-      commit(takeTask(project, pending.taskId, pending.agentId));
+      void write(
+        { op: "update_plan", action: "claim", taskId: pending.taskId, agentId: pending.agentId, projectId: project.id },
+        pending.copy.body,
+      );
       return;
     }
+    const holder = task?.ownerAgentId ?? chatAgentId;
+    if (!holder) return;
     if (pending.kind === "release-task") {
-      commit(releaseTask(project, pending.taskId));
+      void write({ op: "update_plan", action: "release", taskId: pending.taskId, agentId: holder, projectId: project.id }, pending.copy.body);
       return;
     }
-    commit(handoffTask(project, pending.taskId, pending.agentId));
+    void write(
+      { op: "update_plan", action: "hand", taskId: pending.taskId, agentId: holder, toAgentId: pending.agentId, projectId: project.id },
+      pending.copy.body,
+    );
   }
 
   function undoLast() {
@@ -256,49 +332,39 @@ export default function Ui() {
   }
 
   function startAgent() {
-    if (!project) return;
-    const you = project.people.find((person) => person.isYou);
-    if (!you) return;
-    const same = you.agents.filter((agent) => agent.harness === harness);
-    const label = same.length === 0 && you.agents.every((agent) => agent.harness !== harness) ? harness : `${harness} ${same.length + 1}`;
-    const id = `${harness.slice(0, 2).toLowerCase()}-${project.id}-${you.agents.length + 1}`;
-    const agent: Agent = {
-      id,
-      harness,
-      label,
-      status: "active",
-      branch: `agent/${harness.toLowerCase().replace(" ", "-")}`,
-      claims: [],
-      subagents: [],
-    };
-    patch(project.id, (current) => ({
-      ...current,
-      people: current.people.map((person) =>
-        person.isYou ? { ...person, agents: [...person.agents, agent] } : person,
-      ),
-    }));
-    setChatAgentId(id);
+    if (project) void starter.start(project.id, harness);
   }
 
   function send() {
     if (!project || !chatAgentId || !draft.trim()) return;
     const text = draft.trim();
-    const task = project.tasks.find((item) => item.id === attachedTaskId);
-    const items: ChatItem[] = [{ type: "user", at: "Just now", text, attachedTaskId: attachedTaskId ?? undefined }];
-    if (task) {
-      items.push({
-        type: "agent",
-        at: "Just now",
-        agentId: chatAgentId,
-        blocks: [
-          { kind: "text", markdown: "Here is the change to the plan. Nothing changes until you apply it." },
-          { kind: "planChange", change: proposalFor(task) },
-        ],
+    const you = project.people.find((person) => person.isYou);
+    if (ownAgent) {
+      const task = attachedTaskId ? project.tasks.find((item) => item.id === attachedTaskId) : undefined;
+      const message = task ? `About task ${task.id} (${task.title}):\n\n${text}` : text;
+      void agentChat.send(message).then((result) => {
+        if (result.ok) {
+          setDraft("");
+          setAttachedTaskId(null);
+          return;
+        }
+        if (result.code === "unknown_op") return;
+        setStatusMessage(result.code === "agent_busy" ? "Still working on the last message." : (result.error ?? "The message was not sent."));
       });
+      return;
     }
-    patch(project.id, (current) => ({ ...current, chat: [...current.chat, ...items] }));
-    setDraft("");
-    setAttachedTaskId(null);
+    const from = you?.agents[0]?.id;
+    if (!from) {
+      setStatusMessage("Start an agent first. Messages to other agents are sent from your own agent.");
+      return;
+    }
+    void write({ op: "message_agent", agentId: from, toAgentId: chatAgentId, body: text, projectId: project.id, files: [] }, "Sent. It waits on the board until that agent reads it.").then(
+      (result) => {
+        if (!result) return;
+        setDraft("");
+        setAttachedTaskId(null);
+      },
+    );
   }
 
   function applyPlan(index: number) {
@@ -356,13 +422,15 @@ export default function Ui() {
 
   function saveDoc() {
     if (!project || !docPath) return;
-    patch(project.id, (current) => ({
-      ...current,
-      docs: current.docs.map((doc) =>
-        doc.path === docPath ? { ...doc, body: docDraft, updatedAt: "Just now", updatedBy: "You" } : doc,
-      ),
-    }));
-    setDocSaved(docDraft);
+    if (!chatAgentId) {
+      setStatusMessage("Start an agent first. Markdown is saved in your agent's worktree, never on the default branch.");
+      return;
+    }
+    void write({ op: "write_markdown", path: docPath, body: docDraft, agentId: chatAgentId, projectId: project.id }, `Saved ${docPath}.`).then(
+      (result) => {
+        if (result) setDocSaved(docDraft);
+      },
+    );
   }
 
   const feedback = undo?.announcement ?? statusMessage;
@@ -378,6 +446,7 @@ export default function Ui() {
     <MainColumn
       project={project}
       chatAgentId={chatAgentId}
+      agentChat={ownAgent ? { thread: agentChat.thread, notice: agentChat.notice, running: agentChat.running, agent: ownAgent } : undefined}
       onChatAgent={selectAgent}
       tab={view === "readme" ? "doc" : "chat"}
       showTabs={false}
@@ -420,6 +489,7 @@ export default function Ui() {
         onDraft={setDraft}
         onSend={send}
         onChatAgent={setChatAgentId}
+        busy={Boolean(ownAgent) && agentChat.running}
       />
     </div>
   ) : null;
@@ -448,6 +518,7 @@ export default function Ui() {
             onToggleNav={() => setNavOpen((current) => !current)}
             repo={project?.name}
             onProjects={project ? () => setOpenId(null) : undefined}
+            setupHref="/workspace/setup"
           />
           {feedback ? (
             <div
@@ -467,6 +538,7 @@ export default function Ui() {
               }}
             >
               <span style={{ flex: "1 1 240px" }}>{feedback}</span>
+              <LaunchNotice notice={starter.notice} message={feedback} />
               {undo ? (
                 <>
                   <button type="button" onClick={undoLast} style={{ height: 32, borderRadius: 8, border: "1px solid var(--btn)", background: "var(--btn)", color: "var(--on-btn)", padding: "0 12px", fontWeight: 700 }}>
@@ -509,6 +581,9 @@ export default function Ui() {
                         harness={harness}
                         onHarness={setHarness}
                         onStart={startAgent}
+                        unavailable={starter.unavailable}
+                        options={starter.options}
+                        starting={starter.starting}
                         onSelectAgent={selectAgent}
                         onOpenPlan={() => setView("plan")}
                       />
@@ -561,31 +636,6 @@ export default function Ui() {
       ) : null}
     </div>
   );
-}
-
-function proposalFor(task: Project["tasks"][number]): PlanChange {
-  if (task.id === "T-18") {
-    return {
-      summary: "Plan change · 1 task becomes 2",
-      removed: [task],
-      added: [
-        { id: "T-18", title: "Smoke test, 1k sockets", status: "waiting", needs: ["T-14", "T-19"] },
-        { id: "T-23", title: "Load-test 10k sockets", status: "waiting", needs: ["T-18", "T-12"] },
-      ],
-      note: "The smoke test moves up to run beside T-17 and T-16. T-20 Release 0.9 now waits on T-23, so it moves to stage 5.",
-      applied: false,
-    };
-  }
-  return {
-    summary: `Plan change · split ${task.id}`,
-    removed: [task],
-    added: [
-      { ...task, title: `${task.title} (first half)` },
-      { id: `${task.id}-b`, title: `${task.title} (second half)`, status: "waiting", needs: [task.id], ownerAgentId: task.ownerAgentId },
-    ],
-    note: "Nothing in the plan changes until you apply this.",
-    applied: false,
-  };
 }
 
 function applyChange(tasks: Project["tasks"], change: PlanChange): Project["tasks"] {

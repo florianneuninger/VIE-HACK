@@ -3,30 +3,46 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "test": "node --experimental-strip-types --test src/workspace/*.test.ts",
-    "posttest": "node --experimental-strip-types --test src/workspace/*.test.ts",
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
+    "dev": "next dev --hostname 127.0.0.1",
+    "build": "next build && node scripts/migrate.mjs",
+    "start": "next start --hostname 127.0.0.1",
+    "desktop": "node desktop/launch.cjs",
+    "desktop:dev": "node desktop/launch.cjs --dev",
+    "desktop:rebuild": "node desktop/launch.cjs --rebuild",
+    "desktop:pack": "node desktop/pack.cjs",
     "lint": "eslint",
-    "typecheck": "next typegen && tsc --noEmit"
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "node scripts/build-mcp.mjs && node --import ./src/test/register.mjs --experimental-strip-types --test src/control-plane/perform.test.ts src/control-plane/http.test.ts src/control-plane/audience.test.ts src/control-plane/processes.test.ts src/control-plane/store.test.ts src/control-plane/setup.test.ts src/git/worktree.test.ts src/git/markdown.test.ts src/workspace/workspace.test.ts src/workspace/live.test.ts && node --test src/mcp/stdio.test.mjs",
+    "e2e": "node scripts/build-mcp.mjs && next build && playwright install chromium && node --test --test-concurrency=1 e2e/program.test.mjs",
+    "mcp": "node scripts/build-mcp.mjs && node dist/mcp.mjs",
+    "demo:seed": "node --import ./src/test/register.mjs --experimental-strip-types scripts/seed-demo.ts"
   },
   "dependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "next": "16.5.3",
+    "pg": "^8.23.1",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "electron": "^45.8.2",
+    "esbuild": "^0.28.2",
     "eslint": "^10",
     "eslint-config-next": "16.5.3",
+    "playwright": "^1.66.1",
     "tailwindcss": "4.3.3",
     "typescript": "^5"
   },
   "engines": {
-    "node": ">=20"
-  }
+    "node": ">=22.6.0"
+  },
+  "main": "desktop/main.cjs",
+  "productName": "Crowd Controll"
 }

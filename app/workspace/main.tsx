@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import type { ChatThread } from "@/src/control-plane/setup-types";
 import type { SettleAction } from "@/src/workspace/actions";
 import { diffStat, isRoutineActivity, openQuestions, overlapsForAgent, pendingApprovals, type FileOverlap } from "@/src/workspace/attention";
 import { claimBadge, findAgent, sharedPaths, stages, statusWord } from "@/src/workspace/derive";
@@ -340,7 +341,7 @@ function ActivityRows({ rows }: { rows: ActivityRow[] }) {
             </div>
             {open && stat ? (
               <p id={`${key}-diff`} style={{ margin: 0, fontSize: 14, lineHeight: 1.45, color: "var(--fg2)" }}>
-                Recorded line changes +{stat.added} −{stat.removed}. This sample has no patch to open.
+                Recorded line changes +{stat.added} −{stat.removed}.
               </p>
             ) : null}
           </div>
@@ -417,7 +418,89 @@ function ChatEntry({ item, index, project, onApplyPlan, onDiscardPlan }: { item:
   );
 }
 
-export function ChatBar({ project, chatAgentId, draft, attachedTaskId, onDraft, onSend, onChatAgent }: { project: Project; chatAgentId: string | null; draft: string; attachedTaskId: string | null; onDraft: (text: string) => void; onSend: () => void; onChatAgent: (agentId: string) => void }) {
+export interface AgentChatProps {
+  thread: ChatThread | null;
+  notice: string | null;
+  running: boolean;
+  agent: Agent;
+}
+
+/** The real conversation with one of your own agents. It runs in the background, in its worktree. */
+function AgentChatView({ chat }: { chat: AgentChatProps }) {
+  const { thread, notice, running, agent } = chat;
+  const end = useRef<HTMLDivElement | null>(null);
+  const count = thread?.items.length ?? 0;
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "end", behavior: "smooth" });
+  }, [count, running]);
+  const items = thread?.items ?? [];
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }} aria-label={`Conversation with ${agent.label}`} aria-live="polite">
+      <h3 style={{ margin: 0, fontSize: 14, fontWeight: 700 }}>Conversation</h3>
+      {notice ? (
+        <div role="status" style={{ padding: "8px 12px", borderRadius: 8, border: "1px solid var(--line)", background: "var(--panel2)", fontSize: 13, color: "var(--fg2)" }}>{notice}</div>
+      ) : null}
+      {items.length === 0 && !running ? (
+        <EmptyState kind="chat" title={`Tell ${agent.label} what to do`} body={`Tell ${agent.label} what to do. It works in its own branch and claims files on the board.`} />
+      ) : null}
+      {items.map((item) => {
+        const at = formatChatTime(item.at);
+        if (item.role === "user") {
+          return (
+            <div key={item.id} style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
+              <span style={{ fontSize: 11.5, color: "var(--fg3)" }}>You · {at}</span>
+              <div style={{ maxWidth: "80%", boxSizing: "border-box", background: "var(--panel2)", border: "1px solid var(--line2)", borderRadius: 6, padding: "9px 12px" }}>
+                <Markdown text={item.text} variant="chat" />
+              </div>
+            </div>
+          );
+        }
+        if (item.role === "tool") {
+          return (
+            <div key={item.id} className="ws-mono" style={{ display: "flex", gap: 8, paddingLeft: 34, fontSize: 12, lineHeight: 1.4, color: "var(--fg3)", overflowWrap: "anywhere" }}>
+              <span aria-hidden="true">›</span>
+              <span>{item.text}</span>
+            </div>
+          );
+        }
+        if (item.role === "error") {
+          return (
+            <div key={item.id} role="alert" style={{ marginLeft: 34, padding: "8px 12px", borderRadius: 8, border: "1px solid var(--status-warn-line, var(--border-strong))", background: "var(--status-warn-bg, var(--panel2))", color: "var(--status-warn-fg, var(--fg))", fontSize: 13 }}>
+              {item.text}
+            </div>
+          );
+        }
+        return (
+          <div key={item.id} style={{ display: "flex", gap: 10 }}>
+            <Mark harness={agent.harness} size={24} />
+            <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 7 }}>
+              <div style={{ fontSize: 13, lineHeight: "24px" }}>
+                <span style={{ fontWeight: 500 }}>{agent.label}</span>
+                <span style={{ color: "var(--fg3)" }}> · {at}</span>
+              </div>
+              <Markdown text={item.text} variant="chat" />
+            </div>
+          </div>
+        );
+      })}
+      {running ? (
+        <div role="status" style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13, color: "var(--fg2)" }}>
+          <Mark harness={agent.harness} size={24} />
+          <span>{agent.label} is working…</span>
+        </div>
+      ) : null}
+      <div ref={end} />
+    </div>
+  );
+}
+
+function formatChatTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+export function ChatBar({ project, chatAgentId, draft, attachedTaskId, onDraft, onSend, onChatAgent, busy }: { project: Project; chatAgentId: string | null; draft: string; attachedTaskId: string | null; onDraft: (text: string) => void; onSend: () => void; onChatAgent: (agentId: string) => void; busy?: boolean }) {
   const you = project.people.find((person) => person.isYou);
   const options = [...(you?.agents ?? [])];
   const current = findAgent(project, chatAgentId ?? undefined);
@@ -438,6 +521,12 @@ export function ChatBar({ project, chatAgentId, draft, attachedTaskId, onDraft, 
         value={draft}
         rows={2}
         onChange={(event) => onDraft(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            if (!busy) onSend();
+          }
+        }}
         style={{ width: "100%", boxSizing: "border-box", border: 0, resize: "none", background: "transparent", fontSize: 13.5, lineHeight: 1.5, color: "var(--fg)", padding: 0 }}
       />
       <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
@@ -455,8 +544,8 @@ export function ChatBar({ project, chatAgentId, draft, attachedTaskId, onDraft, 
             ))}
           </select>
         </span>
-        <button type="button" aria-label="Send" onClick={onSend} style={primaryButton}>
-          Send
+        <button type="button" aria-label="Send" onClick={onSend} disabled={busy} style={{ ...primaryButton, opacity: busy ? 0.55 : 1 }}>
+          {busy ? "Working…" : "Send"}
         </button>
       </div>
     </div>
@@ -747,6 +836,8 @@ export function MainColumn(props: {
   selectedTaskId: string | null; onSelectTask: (taskId: string) => void;
   showTabs?: boolean;
   showChatbar?: boolean;
+  /** Set when the selected agent is yours: its real conversation. */
+  agentChat?: AgentChatProps;
 }) {
   const { project, chatAgentId, tab, docPath, docDirty } = props;
   const showTabs = props.showTabs !== false;
@@ -785,7 +876,7 @@ export function MainColumn(props: {
   } else if (tab === "graph") {
     body = <GraphView project={project} selectedTaskId={props.selectedTaskId} onSelectTask={props.onSelectTask} />;
   } else if (!chatAgentId && !anyAgents) {
-    body = <EmptyChat title={`No agents on ${project.name}`} body="Start an agent from Details. This sample is not connected to a live harness." />;
+    body = <EmptyChat title={`No agents on ${project.name}`} body="Start an agent from Details, then tell it what to do right here." />;
   } else if (!chatAgentId && (you?.agents.length ?? 0) === 0) {
     body = <EmptyChat title={`You have no agent on ${project.name}`} body="Start one from Details, then take a task from Plan & Claims. Other people's agents can still be selected." />;
   } else {
@@ -800,8 +891,10 @@ export function MainColumn(props: {
           <EmptyState kind="clear" title="All clear" body="No open overlap for the selected agent. When a file is shared, Take claim, Leave claim, and Strict lock stay on this page." />
         ) : null}
         {chat ? <WorkStrip project={project} agent={chat.agent} /> : null}
-        {project.chat.length === 0 ? (
-          <EmptyState kind="chat" title="No messages yet" body="The thread is empty. Write to the selected agent in the chat bar. Nothing is sent outside this sample." />
+        {props.agentChat ? (
+          <AgentChatView chat={props.agentChat} />
+        ) : project.chat.length === 0 ? (
+          <EmptyState kind="chat" title="No messages yet" body="Write to the selected agent in the chat bar. A message to someone else's agent waits on the board until it reads it." />
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 16 }} aria-label="Conversation">
             <h3 style={{ margin: 0, fontSize: 14, fontWeight: 700 }}>Conversation</h3>

@@ -1,5 +1,6 @@
 "use client";
 
+import { PRODUCT_NAME } from "@/src/product";
 import { agentTotals } from "@/src/workspace/overview";
 import { sharedPaths } from "@/src/workspace/derive";
 import type { Project } from "@/src/workspace/types";
@@ -17,7 +18,7 @@ export function Sidebar(props: {
       <div className="ws-side-brand">
         <RelayMark />
         <div className="ws-side-name">
-          <strong>Relay</strong>
+          <strong>{PRODUCT_NAME}</strong>
           <span>Agent out of terminal</span>
         </div>
       </div>

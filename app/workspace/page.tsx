@@ -1,9 +1,10 @@
+import { PRODUCT_NAME } from "@/src/product";
 import Ui from "./ui";
 import "./theme.css";
 
 export const metadata = {
-  title: "TBD · Workspace",
-  description: "UI sample of the workspace. Nothing is connected.",
+  title: `${PRODUCT_NAME} · Workspace`,
+  description: "Workspace for the projects, plan, and claims on this machine.",
 };
 
 export default function WorkspacePage() {

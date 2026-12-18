@@ -1,5 +1,6 @@
 export type ThemeName = "light" | "dark";
-export type Harness = "Claude Code" | "Codex" | "Grok Build";
+/** The three built-ins, or the label of a harness added in setup. */
+export type Harness = "Claude Code" | "Codex" | "Grok Build" | (string & {});
 export type AgentStatus = "active" | "idle";
 export type ClaimKind = "lock" | "warning" | "expired";
 export type TaskStatus = "done" | "in_progress" | "waiting";
