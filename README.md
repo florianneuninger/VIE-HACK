@@ -1,75 +1,155 @@
-# VIE HACK
+# Crowd Controll
 
-Desktop workspace for a team that codes with Claude Code, Codex, and Grok Build. [Imploa AI](https://imploa.ai/). Hackathon 18.12.2026.
+One place for all your coding agents, alone or as a team. Say what should get done, and an agent does it in its own copy of the code. You see who is working, who needs an answer, and what changed.
 
-Product name: **Crowd Controll**. VIE HACK is the repository and the hackathon.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/home-dark.png">
+  <img src="docs/home.png" alt="Home: one agent has a question, two change the same files">
+</picture>
 
-## English
+- **Your turn, in one list.** Questions, permissions and finished work come to you. Answer from the desktop, the browser or your phone.
+- **Show it.** Paste a screenshot, drop a log or take a photo with your phone. The agent sees the picture and gets the file. Tasks can have them too.
+- **Agents that stay out of each other's way.** Everyone gets a branch and a folder of their own. When two change the same file, you decide who keeps it.
+- **Try it before you merge.** One press starts the project from the agent's copy and gives you the link. If it crashes, the agent gets the error.
+- **Read the change, then merge.** Code line by line, pictures before and after. Press a line number to say what should be different there; your comments go to the agent together. Undo single files, merge into main or open a pull request.
+- **Your agents, your logins.** Claude Code, Codex, Antigravity, Grok Build, OpenCode, Gemini CLI, Cursor and GitHub Copilot, or any command you like.
+- **Made for teams.** Accounts, roles, invite links, a shared plan. Agents run on the server or on everyone's own computer. When a laptop is closed, its work stays readable and messages wait for it.
 
-You start from a list of every project: who is working on it, and how many agents are active there. You open one repository and work in three columns. The middle is your work: the current step, the files you have claimed, and any file two agents share. A shared file can be taken, left to the other agent, or locked for you. The left is you and the other agents on this project: their branches, claims, warnings, and locks. The right is the plan: the current step, the next steps, and the tasks you can take, release, or hand to someone else. Markdown files of the project open in the middle and can be edited. Conversations with an agent are not part of this window.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/agent-dark.png">
+  <img src="docs/agent.png" alt="An agent: the conversation on the left, its changes on the right">
+</picture>
 
-Claude Code, Codex, and Grok Build stay the agents. Prompts are not stored and not shown.
+Kurz auf Deutsch: [weiter unten](#deutsch).
 
-**Desktop** is the tool. The checkout, git, worktrees, and the agent processes are local.
+## Try it
 
-**Web** is the same state when you are away from the checkout. It is for reading.
+You need macOS or Linux, [Node.js](https://nodejs.org) 22.13 or newer, and git (tested from 2.34, the one in Ubuntu 22.04). On Windows, use it inside WSL. It does not run directly on Windows.
 
-The app in this repository has two parts. `/` is a static sample of the web view. `/workspace` reads and updates the shared control plane at `/api/control-plane`: claims, plan, messages, and one git worktree per agent. The dev server listens on `127.0.0.1`. Reads stay on localhost. Writes need `application/json` and the token in `~/.vie/vie-hack/token`. Adding a project, setting up harnesses, and starting or stopping an agent happen in the desktop app (**Setup** and the workspace), and over MCP (`npm run mcp`). The product spec is [SPEC.md](./SPEC.md), in German. Visual rules: [BRAND_GUIDE.md](./BRAND_GUIDE.md).
+```bash
+npm install
+npm start
+```
+
+The first start builds for up to a minute, then your browser opens. No account needed: it listens on this computer only. Pick **Just looking** for a sample project with a practice agent that needs no AI and no login.
+
+### As a desktop app
+
+```bash
+npm run desktop                    # opens the app from this folder
+npm run desktop:pack -- --install  # macOS: puts Crowd Controll.app into ~/Applications
+```
+
+The app runs its own server, or opens the one your team has. It shows how many agents wait on its icon, and tells you when one needs you.
+
+## For a team
+
+On a server with Docker and a domain that points to it:
+
+```bash
+echo "CROWD_DOMAIN=crowd.example.com" > .env
+docker compose up -d
+docker compose logs crowd     # shows the link to set up your team
+```
+
+Https is taken care of. After that, invite people in **Settings → Team**.
+
+Without Docker, run `npm run serve` behind a proxy that does https, and set `CROWD_URL` to the public address. One server is one team.
+
+| Role | Can |
+|---|---|
+| Owner, admin | everything, including people, projects and the server's agents |
+| Member | add tasks, start agents, merge their own work |
+| Viewer | look at the board |
+
+When someone leaves, remove them in **Settings → Team**. Their agents stop, their computers are disconnected, links they made no longer work, and an admin can take over what they left unfinished.
+
+Conversations with an agent are private until you share them. The board shows who works on what, and on which files.
+
+### Where agents run
+
+- **On your teammates' own computers.** Each person opens **Settings → Computers → Connect** and runs the command shown there. The desktop app does it with one click. Agents then use that person's logins and files, and only that person can start them, unless they share the computer.
+- **On the server.** With Docker, agents live in a container of their own, away from the database and its keys. Sign them in once: `docker compose exec agents claude auth login` or `docker compose exec agents codex login`. Everyone on the team can then start agents there. They share one system user, so use this with people who trust each other. `CROWD_AGENTS_ON_SERVER=0` in `.env` turns it off.
+
+## Agents
+
+| Agent | Program | How it is connected |
+|---|---|---|
+| Claude Code | `claude` | its own stream protocol |
+| Codex | `codex` | its app server |
+| Antigravity, Grok Build, OpenCode, Gemini CLI, Cursor, GitHub Copilot | `agy`, `grok`, `opencode`, `gemini`, `cursor-agent`, `copilot` | [Agent Client Protocol](https://agentclientprotocol.com) |
+| Anything else | your command | **Settings → Agents → Another agent** |
+
+What is installed is found by itself. How much an agent may do on its own is up to you, each time: **Ask me first**, **Edit freely** in its own copy, or **Don't ask**.
+
+Claude Code and Codex were tested with real accounts. The others were tested against a stand-in built on the official library of their protocol, not yet with the real programs.
+
+Did you move or rename a project folder? Add it again from its new place. Its tasks and agents are still there, and they carry on.
+
+Every agent also gets tools for the board: it can read the plan, add tasks, reserve files, write to another agent, start a helper and ask you something.
+
+## GitHub
+
+Connect it in **Settings → GitHub**, with the login of the `gh` program or a token. Then you can pick repositories, turn issues into tasks, open pull requests and merge them. When checks fail, the agent gets to see what they printed and fixes it. When the main branch has moved on, it sorts out the conflicts. Everyone connects their own account. That login is stored encrypted, and only travels to your own computers and the team's server, never to a teammate's computer.
+
+## Settings for the server
+
+| Variable | Meaning |
+|---|---|
+| `CROWD_HOME` | where everything is kept. Default `~/.crowdcontroll`, in Docker `/data/crowd` |
+| `CROWD_URL` | the public address, such as `https://crowd.example.com` |
+| `CROWD_AGENTS_ON_SERVER` | `apart`: in their own container, the default with Docker. `1`: as the same user as the server, so they can read its files. `0`: none, the default of `npm run serve` |
+| `CROWD_SECRET` | key for stored tokens. Without it, one is made in `CROWD_HOME/secret.key` |
+| `PORT`, `HOST` | default `4310`, and `127.0.0.1` alone or `0.0.0.0` for a team |
+
+**Update:** `git pull && npm install`, then start it again: it notices the new code and builds. With Docker, `git pull && docker compose up -d --build`. Connected computers that need the new version say so in **Settings → Computers**, with the command to run.
+
+**Locked out:** admins make a link for a new password in **Settings → Team**. If the owner forgot theirs, run this on the server: `npm run new-password -- ada@example.com`. With Docker, `docker compose exec crowd node scripts/start.mjs --new-password ada@example.com`.
+
+**Backup:** `npm run backup -- /some/folder` writes the board with all accounts and conversations, and its keys, also while the server runs. Run it every night with cron, and keep it safe: whoever has it can read everything. Code that agents have not merged yet is not in it. For that too, stop the server and copy all of `CROWD_HOME`, or with Docker the `data` and `agents` volumes.
+
+**Bringing a backup back:** stop the server, run `npm run restore -- /some/folder/crowd-…` and start it again. What was there before is moved aside, not deleted. When an update changes the database, the server first puts a copy next to it, `crowd.db.before-…`. That works here as well, and you can delete it once everything runs well. If you set `CROWD_SECRET`, a new server needs the same one.
+
+With Docker:
+
+```bash
+# make one, and fetch it to a safe place
+docker compose exec crowd node scripts/start.mjs --backup /data/backups
+docker compose cp crowd:/data/backups .
+
+# bring one back, on this server or a new one
+docker compose stop crowd
+docker compose run --rm --no-deps --user root -v "$PWD/backups:/restore:ro" crowd node scripts/start.mjs --restore /restore/crowd-…
+docker compose up -d
+```
+
+**Safety:** an agent can do what its user account can do. **Don't ask** is only for computers you would trust it with. What teammates write into tasks and into a project's settings reaches every agent on that project, so invite only people you trust with that. Do not put the server on the internet without https.
+
+## Working on the code
+
+```bash
+npm run dev         # reloads as you type
+npm test            # quick checks
+npm run e2e         # real servers, a real browser, the desktop app. CROWD_TEST_BROWSER=webkit or firefox for the others
+npm run typecheck && npm run lint
+```
+
+How it is built is in [SPEC.md](SPEC.md), in German. The short version: one Next.js server with a SQLite file, and one small runner (`public/crowd.mjs`) on every computer that has agents.
 
 ## Deutsch
 
-Man startet mit einer Liste aller Projekte: wer gerade daran arbeitet, und wie viele Agents aktiv sind. Man öffnet ein Repository und arbeitet in drei Spalten. In der Mitte ist die eigene Arbeit: der aktuelle Schritt, die eigenen Dateien, und jede Datei, die zwei Agents teilen. Eine geteilte Datei kann man selbst nehmen, dem anderen lassen, oder für sich sperren. Links ist man selbst und die anderen Agents am selben Projekt: Branch, Claims, Warnungen und Locks. Rechts ist der Plan: der aktuelle Schritt, die nächsten Schritte, und die Tasks, die man annehmen, freigeben oder weitergeben kann. Markdown-Dateien des Projekts öffnen sich in der Mitte und sind editierbar. Gespräche mit einem Agent sind nicht Teil dieses Fensters.
+Ein Ort für alle Coding Agents, allein oder im Team. Man sagt, was zu tun ist, und ein Agent macht es in seiner eigenen Kopie des Codes. Man sieht, wer arbeitet, wer eine Antwort braucht und was sich geändert hat.
 
-Claude Code, Codex und Grok Build bleiben die Agents. Prompts werden nicht gespeichert und nicht angezeigt.
+- **Ausprobieren:** `npm install`, dann `npm start`. Der Browser öffnet sich von selbst. **Just looking** legt ein Beispielprojekt an, ganz ohne KI und Login.
+- **Als App:** `npm run desktop`, oder unter macOS fest installieren mit `npm run desktop:pack -- --install`.
+- **Für ein Team:** `CROWD_DOMAIN=crowd.example.com` in `.env` schreiben, dann `docker compose up -d`. Den Link zum Einrichten zeigt `docker compose logs crowd`.
+- **Eigene Computer:** unter **Settings → Computers** verbinden. Die Agents laufen dann mit den eigenen Logins und Dateien.
 
-**Desktop** ist das Werkzeug. Checkout, Git, Worktrees und die Agent-Prozesse liegen lokal.
-
-**Web** zeigt denselben Stand, wenn man nicht im Checkout ist. Die Ansicht ist zum Lesen.
-
-Die App in diesem Repository hat zwei Teile. `/` ist ein statisches Beispiel der Web-Ansicht. `/workspace` liest und ändert den gemeinsamen Stand über `/api/control-plane`: Claims, Plan, Nachrichten, und ein Git-Worktree pro Agent. Der Dev-Server hört auf `127.0.0.1`. Lesen bleibt auf localhost. Schreiben braucht `application/json` und das Token in `~/.vie/vie-hack/token`. Projekte hinzufügen, Harnesses einrichten und Agents starten oder stoppen geht in der Desktop-App unter **Setup** und im Workspace, außerdem über MCP (`npm run mcp`). Der Produktname ist **Crowd Controll**. VIE HACK ist das Repository und der Hackathon. Die Produktspezifikation steht auf Deutsch in [SPEC.md](./SPEC.md). Erscheinungsbild: [BRAND_GUIDE.md](./BRAND_GUIDE.md).
-
-## Desktop app
-
-```bash
-npm install
-npm run desktop
-```
-
-`npm run desktop` opens the workspace in its own window. It needs Node.js 22.6 or newer on your PATH and runs from this checkout.
-
-The first start downloads Electron if npm skipped it, builds the agent tools (`dist/mcp.mjs`) and the app (`next build`), which takes about a minute, and shows a small "Starting the workspace…" window meanwhile. Later starts reuse the build, and build again only when files in `app/`, `src/`, `brand/`, `public/` or the package files changed. `npm run desktop:rebuild` forces a build. `npm run desktop:dev` runs `next dev` instead, with hot reload.
-
-The window loads `/workspace` from a server on a free `127.0.0.1` port, so nothing is reachable from the network. The server gets your login shell's PATH, so `git`, `claude`, `codex` and `grok` are found even when the app is opened from the Dock. **File › Setup…** (⌘,) opens `/workspace/setup`. Closing the app stops the server.
-
-State is shared with `npm run dev`: the board is `~/.vie/vie-hack/control-plane.json`, the write token `~/.vie/vie-hack/token`, agent worktrees `~/.vie/vie-hack/worktrees/`. The server log is `~/.vie/vie-hack/logs/desktop-server.log` (**File › Open server log**). If the server does not start, the window shows the last lines of that log, with **Try again**.
-
-`npm run desktop:pack` makes `dist-desktop/Crowd Controll.app` (macOS, about a second, ad-hoc signed for this machine). Add `-- --install` to copy it to `~/Applications`. The .app holds only the Electron shell and runs the workspace from the checkout it was packed in, so keep the checkout where it is, and pack again if you move it.
-
-The product name is in `src/product.ts`, `desktop/main.cjs`, `desktop/pack.cjs` and `package.json` (`productName`).
-
-## Sample / Beispiel
-
-```bash
-npm install
-npm run dev
-```
-
-[http://localhost:3000](http://localhost:3000)
-
-```bash
-npm run build
-npm run typecheck
-npm run lint
-npm run e2e
-```
-
-`npm run e2e` builds the app, starts it on `127.0.0.1` with its own checkout and control-plane file, and runs the real flows: open a project, claim and hand a task, settle a shared file, and start a child agent in its own worktree. The browser opens `/` and `/workspace`, and Take on a live task updates the plan.
-
-`npm run e2e` baut die App, startet sie auf `127.0.0.1` mit eigenem Checkout und eigener Stand-Datei, und läuft die echten Abläufe: Projekt öffnen, Task übernehmen und weitergeben, eine geteilte Datei klären, und ein Kind in seinem eigenen Worktree starten. Der Browser öffnet `/` und `/workspace`, und Take auf einem echten Task ändert den Plan.
-
-Sample stack: Next.js (App Router), TypeScript, Tailwind CSS v4, Instrument Sans. Tokens and logos: `brand/`, `public/brand/`.
+Wie es gebaut ist, steht in [SPEC.md](SPEC.md).
 
 ## Team
+
+Made for the [Imploa AI](https://imploa.ai/) hackathon on 18 December 2026, where the repository got the name VIE HACK.
 
 - Florian Neuninger — [florianneuninger](https://github.com/florianneuninger)
 - Alex — [Alex-saldo](https://github.com/Alex-saldo)

@@ -11,6 +11,10 @@ const eslintConfig = defineConfig([
     languageOptions: { sourceType: "commonjs" },
     rules: { "@typescript-eslint/no-require-imports": "off" },
   },
+  {
+    // Signing in or out starts the page over on purpose, so nothing of the last person stays in memory.
+    rules: { "@next/next/no-location-assign-relative-destination": "off" },
+  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:
@@ -18,8 +22,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
-    // Built MCP bundle.
-    "dist/**",
+    // The bundled runner.
+    "public/crowd.mjs",
     // Packed desktop app.
     "dist-desktop/**",
   ]),

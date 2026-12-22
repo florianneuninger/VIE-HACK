@@ -40,7 +40,6 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# bundled MCP server; control-plane state lives in ~/.vie
-/dist/
-.pglite/
+# built by scripts/bundle.mjs
+/public/crowd.mjs
 /dist-desktop/

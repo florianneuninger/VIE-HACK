@@ -1,0 +1,43 @@
+# Crowd Controll with automatic https.
+#   1. Point a domain at this server.
+#   2. echo "CROWD_DOMAIN=crowd.example.com" > .env
+#   3. docker compose up -d
+#   4. docker compose logs crowd      shows the link to set up your team
+services:
+  crowd:
+    image: crowd-controll
+    build: .
+    restart: unless-stopped
+    environment:
+      CROWD_URL: https://${CROWD_DOMAIN:?Write CROWD_DOMAIN=your.domain into .env}
+      # Agents run in the container below. "0" when they should only run on your teammates' own computers.
+      CROWD_AGENTS_ON_SERVER: ${CROWD_AGENTS_ON_SERVER:-apart}
+      CROWD_RUNNER_TOKEN_FILE: /link/token
+    volumes:
+      - data:/data
+      - link:/link
+  # Agents get a place of their own, so none of them can read the database, its keys or anyone's GitHub login in it.
+  agents:
+    image: crowd-controll
+    restart: unless-stopped
+    depends_on: [crowd]
+    command: node public/crowd.mjs serve
+    healthcheck: { disable: true }
+    environment:
+      CROWD_RUNNER_URL: http://crowd:4310
+      CROWD_RUNNER_TOKEN_FILE: /link/token
+    volumes:
+      - agents:/data
+      - link:/link:ro
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${CROWD_DOMAIN} --to crowd:4310
+    ports: ["80:80", "443:443"]
+    volumes:
+      - caddy:/data
+volumes:
+  data:
+  agents:
+  link:
+  caddy:

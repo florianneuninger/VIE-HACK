@@ -1,81 +1,65 @@
-// `npm run desktop:pack`: make a double-clickable "Crowd Controll.app" in dist-desktop/.
-// The app holds only the Electron shell. It runs the workspace from this checkout,
-// so keep the checkout where it is, and run `npm install` here first.
-// `npm run desktop:pack -- --install` also copies it to ~/Applications.
+/**
+ * `npm run desktop:pack`: makes "Crowd Controll.app" in dist-desktop/. It carries its own server and needs nothing installed
+ * but the coding agents. `-- --install` also copies it to ~/Applications.
+ * It is signed for this computer only. To hand it to others, sign and notarize it with a developer account.
+ */
 "use strict";
 
-const { execFileSync } = require("node:child_process");
+const { execFileSync, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { electron } = require("./electron.cjs");
 
 const NAME = "Crowd Controll";
-const BUNDLE_ID = "ai.imploa.crowd-controll";
 const root = path.resolve(__dirname, "..");
-const electronDir = path.join(root, "node_modules", "electron");
-const source = path.join(electronDir, "dist", "Electron.app");
-const outDir = path.join(root, "dist-desktop");
-const target = path.join(outDir, `${NAME}.app`);
+const target = path.join(root, "dist-desktop", `${NAME}.app`);
 
 if (process.platform !== "darwin") {
-  console.error("desktop:pack builds a macOS .app. On other systems use `npm run desktop`.");
+  console.error("This makes a macOS app. On other systems use `npm run desktop`.");
   process.exit(1);
 }
-if (!fs.existsSync(source)) {
-  console.log("Downloading Electron…");
-  execFileSync(process.execPath, [path.join(electronDir, "install.js")], { cwd: electronDir, stdio: "inherit" });
-}
+const source = path.resolve(electron(), "..", "..", "..");
+const { status } = spawnSync(process.execPath, [path.join(root, "scripts", "build.mjs")], { cwd: root, stdio: "inherit" });
+if (status !== 0) process.exit(status ?? 1);
 
 fs.rmSync(target, { recursive: true, force: true });
-fs.mkdirSync(outDir, { recursive: true });
+fs.mkdirSync(path.dirname(target), { recursive: true });
 // -c clones on APFS, so the copy is instant and takes no extra space.
-execFileSync("cp", ["-Rc", source, target]);
+const copy = (from, to) => execFileSync("cp", ["-Rc", from, to]);
+copy(source, target);
 
-const contents = path.join(target, "Contents");
-const resources = path.join(contents, "Resources");
+const resources = path.join(target, "Contents", "Resources");
 fs.rmSync(path.join(resources, "default_app.asar"), { force: true });
+const shell = path.join(resources, "app");
+fs.mkdirSync(shell);
+for (const file of ["main.cjs", "preload.cjs", "where.html", "where.js"]) fs.copyFileSync(path.join(__dirname, file), path.join(shell, file));
+const { version } = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+fs.writeFileSync(path.join(shell, "package.json"), JSON.stringify({ name: "crowd-controll", productName: NAME, version, main: "main.cjs" }));
+copy(path.join(root, ".next", "standalone"), path.join(resources, "server"));
 
-const appDir = path.join(resources, "app");
-fs.mkdirSync(appDir, { recursive: true });
-for (const file of ["main.cjs", "preload.cjs", "icon.png"]) {
-  fs.copyFileSync(path.join(__dirname, file), path.join(appDir, file));
+// The icon, in every size macOS asks for.
+const icons = fs.mkdtempSync(path.join(os.tmpdir(), "crowd-icons-"));
+const set = path.join(icons, "icon.iconset");
+fs.mkdirSync(set);
+for (const size of [16, 32, 128, 256, 512]) {
+  for (const scale of [1, 2]) execFileSync("sips", ["-z", `${size * scale}`, `${size * scale}`, path.join(__dirname, "icon.png"), "--out", path.join(set, `icon_${size}x${size}${scale === 2 ? "@2x" : ""}.png`)], { stdio: "ignore" });
 }
-// The Crowd Controll icon replaces Electron's own.
-fs.copyFileSync(path.join(__dirname, "icon.icns"), path.join(resources, "electron.icns"));
-const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
-fs.writeFileSync(
-  path.join(appDir, "package.json"),
-  `${JSON.stringify({ name: pkg.name, productName: NAME, version: pkg.version, main: "main.cjs" }, null, 2)}\n`,
-);
-fs.writeFileSync(path.join(appDir, "repo-root.json"), `${JSON.stringify({ repoRoot: root }, null, 2)}\n`);
+execFileSync("iconutil", ["-c", "icns", set, "-o", path.join(resources, "electron.icns")]);
+fs.rmSync(icons, { recursive: true });
 
-const plist = path.join(contents, "Info.plist");
-const set = (key, value) => execFileSync("/usr/libexec/PlistBuddy", ["-c", `Set :${key} ${value}`, plist]);
-set("CFBundleName", NAME);
-try {
-  set("CFBundleDisplayName", NAME);
-} catch {
-  execFileSync("/usr/libexec/PlistBuddy", ["-c", `Add :CFBundleDisplayName string ${NAME}`, plist]);
+const plist = path.join(target, "Contents", "Info.plist");
+for (const [key, value] of [["CFBundleName", NAME], ["CFBundleDisplayName", NAME], ["CFBundleIdentifier", "ai.imploa.crowd-controll"], ["CFBundleShortVersionString", version], ["CFBundleVersion", version], ["CFBundleIconFile", "electron.icns"]]) {
+  execFileSync("plutil", ["-replace", key, "-string", value, plist]);
 }
-set("CFBundleIdentifier", BUNDLE_ID);
-set("CFBundleShortVersionString", pkg.version);
-try {
-  set("CFBundleIconFile", "electron.icns");
-} catch {
-  execFileSync("/usr/libexec/PlistBuddy", ["-c", "Add :CFBundleIconFile string electron.icns", plist]);
-}
-
-// Editing the bundle breaks Electron's signature. Sign it again for this machine.
+// Changing the bundle breaks Electron's signature.
 execFileSync("codesign", ["--force", "--deep", "--sign", "-", target], { stdio: "inherit" });
-
-console.log(`Built ${target}`);
-console.log(`It runs the workspace from ${root}.`);
+console.log(`\nMade ${target}`);
 
 if (process.argv.includes("--install")) {
-  const apps = path.join(os.homedir(), "Applications");
-  fs.mkdirSync(apps, { recursive: true });
-  const installed = path.join(apps, `${NAME}.app`);
+  const installed = path.join(os.homedir(), "Applications", `${NAME}.app`);
+  fs.mkdirSync(path.dirname(installed), { recursive: true });
   fs.rmSync(installed, { recursive: true, force: true });
-  execFileSync("cp", ["-Rc", target, installed]);
+  copy(target, installed);
   console.log(`Installed ${installed}`);
 }

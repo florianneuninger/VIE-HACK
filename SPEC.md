@@ -1,168 +1,99 @@
-# VIE HACK
+# Crowd Controll
 
-Hackathon am 18.12.2026. Team: Florian Neuninger (`florianneuninger`) und Alex (`Alex-saldo`).
-Case: [Imploa AI](https://imploa.ai/), Implementierungspartner für AI im DACH-Raum.
+Ein Ort für alle Coding Agents, allein oder im Team. Das Repository heißt VIE HACK, nach dem Hackathon von [Imploa AI](https://imploa.ai/) am 18.12.2026. Installation und Betrieb stehen im [README](README.md), dieses Dokument beschreibt, was es ist und wie es gebaut ist.
 
-Produktname: **Crowd Controll**. VIE HACK ist das Repository und der Hackathon.
+## Worum es geht
 
-## Das Werkzeug
+Ein Agent allein ist einfach. Mit fünf Agents und drei Menschen weiß niemand mehr, wer woran arbeitet, wer auf eine Antwort wartet und wer gerade dieselbe Datei ändert. Crowd Controll beantwortet genau diese drei Fragen, und startet, steuert und merged die Arbeit gleich dort.
 
-Das Werkzeug ist ein Desktop-Workspace für ein Team, das mit bestehenden Coding Agents arbeitet: Claude Code, Codex und Grok Build. Man öffnet ein Repository und arbeitet darin. Ein eigener Agent-Harness entsteht nicht. Prompts werden nicht gespeichert und nicht angezeigt.
+Einen eigenen Agent gibt es nicht. Claude Code, Codex, Antigravity und die anderen bleiben, was sie sind, mit den Logins, die schon da sind.
 
-## Die Fläche
+## Was man sieht
 
-Zuerst eine Liste aller Projekte. Pro Projekt steht, wer gerade daran arbeitet und wie viele Agents aktiv sind. Ein Projekt öffnen zeigt drei Spalten. Die Mitte ist die Arbeit. Links und rechts sind das Team und der Plan dieses Projekts.
+- **Home.** Oben das Feld für die nächste Aufgabe. Darunter **Your turn**: alles, was auf einen selbst wartet. Fragen lassen sich gleich dort beantworten.
+- **Projekt.** Aufgaben als Board oder als Map, die zeigt, was wovon abhängt.
+- **Agent.** Links das Gespräch, rechts die Änderungen. Unten merged man oder sagt, was anders werden soll.
+- **Settings.** Man selbst, Team, Computer, Agents, GitHub.
 
-**Mitte:** die eigene Arbeit. Aktueller Schritt und die Dateien des eigenen Claims. Geteilte Dateien stehen hier mit einer Auflösung: selbst nehmen, abgeben, oder für sich sperren. Markdown-Dateien des Projekts öffnen sich hier und sind editierbar. Gespräche mit dem Agent und zwischen Agents sind in diesem Fenster nicht zu sehen.
+Orange heißt immer und nur: Du bist dran. Jeder Agent hat ein eigenes Gesicht, das seine Stimmung zeigt, damit man ihn überall wiedererkennt.
 
-**Links:** der eigene Agent und die anderen Agents, die am selben Projekt arbeiten. Dort stehen Branch, Claim, Warnung und Strict Lock. Eine Überlappung ist eine Warnung und blockiert nicht. Ein Strict Lock blockiert. Die Warnung lässt sich in der Mitte auflösen.
+## Regeln
 
-**Rechts:** der Plan des Projekts. Aktueller Schritt, nächste Schritte, und wer welche Task hat. Tasks kann man annehmen, abgeben und an ein anderes Teammitglied geben.
+- Jeder Agent arbeitet in einem eigenen Git-Worktree auf einem eigenen Branch, nie auf dem Hauptbranch.
+- Ändern zwei Agents dieselbe Datei, entscheidet ein Mensch: Einer behält sie und der andere nimmt seinen Teil zurück, oder beide dürfen. Bis dahin ist es eine Warnung und blockiert nicht.
+- Eine Datei, die einem Agent zugesprochen wurde, ist für die anderen gesperrt.
+- Gespräche sind privat, bis man sie teilt. Alle sehen, wer woran arbeitet und an welchen Dateien.
+- Passt eine Arbeit nicht mehr auf den Hauptbranch, bleibt dieser unberührt. Der Agent bekommt den Auftrag, die Konflikte zu lösen.
+- Nur wer einen Computer verbunden hat, startet dort Agents. Außer er oder sie gibt ihn für das Team frei.
 
-**Web** zeigt denselben Stand, wenn man nicht im Checkout ist. Die Ansicht ist zum Lesen und kein zweiter Editor. `app/page.tsx` ist ein statisches Beispiel dieser Ansicht. Die Desktop-App startet mit `npm run desktop`.
+## Aufbau
 
-## Verhalten
-
-Vor dem Edit meldet der Agent Projekt, Branch und Dateien.
-
-- Neue Claims starten als `warning`. Die Überlappung steht in der Mitte und blockiert nicht. Auflösen heißt: die Datei selbst nehmen, sie abgeben, oder sie als `strict` für sich sperren. Danach hat sie nur noch ein Agent.
-- `strict` ist ein optionaler Lock auf die genannten Dateien, steht links, und läuft ab.
-- Abgelaufene Claims zählen nicht mehr als Überlappung.
-- Pro Agent ein eigener Branch oder Worktree. Es wird nicht auf `main` editiert.
-- Überlappende Pull Requests werden markiert, nicht automatisch blockiert.
-- Der Plan rechts ist die gemeinsame Task-Liste. Annehmen und Abgeben ändert, wer die Task hat.
-- Gespräche mit dem eigenen Agent und zwischen Agents sind nicht Teil dieses Fensters. Prompts werden nicht angezeigt.
-
-## Datenmodell
-
-Kanonische Typen: [`src/types/control-plane.ts`](./src/types/control-plane.ts).
-Overlap aktiver Claims: [`src/lib/claims.ts`](./src/lib/claims.ts). Beispieldaten: [`src/data/demo.ts`](./src/data/demo.ts).
-
-```ts
-type CodingAgentKind = "claude-code" | "codex" | "grok-build";
-type AgentStatus = "active" | "idle" | "done";
-type ClaimMode = "warning" | "strict";
-type TaskStatus = "unclaimed" | "in_progress" | "done";
-type ActivityKind =
-  | "claim_announced"
-  | "overlap_warning"
-  | "task_claimed"
-  | "task_done"
-  | "handoff"
-  | "pr_opened";
-
-interface Employee {
-  id: string;
-  name: string;
-  handle: string;
-}
-
-interface CodingAgent {
-  id: string;
-  kind: CodingAgentKind;
-  employeeId: string;
-  status: AgentStatus;
-  projectId: string | null;
-  branch: string | null;
-  worktree: string | null;
-}
-
-interface Project {
-  id: string;
-  name: string;
-  repoUrl: string;
-  defaultBranch: string;
-}
-
-interface FileClaim {
-  id: string;
-  agentId: string;
-  projectId: string;
-  branch: string;
-  files: string[];
-  mode: ClaimMode;
-  createdAt: string;
-  expiresAt: string;
-}
-
-interface Task {
-  id: string;
-  projectId: string;
-  title: string;
-  status: TaskStatus;
-  claimedByAgentId: string | null;
-}
-
-interface ActivityEvent {
-  id: string;
-  at: string;
-  kind: ActivityKind;
-  projectId: string;
-  agentId: string | null;
-  summary: string;
-  files: string[];
-}
-
-interface HandoffNote {
-  id: string;
-  projectId: string;
-  taskId: string | null;
-  fromAgentId: string;
-  toAgentId: string | null;
-  summary: string;
-  files: string[];
-  createdAt: string;
-}
-
-interface PullRequestOverlap {
-  id: string;
-  projectId: string;
-  pullRequests: [PullRequestRef, PullRequestRef];
-  files: string[];
-}
+```
+Browser, Handy, Desktop-App
+        │  Aktionen (POST /api/do/…), Live-Stand (SSE /api/live)
+     Server ─── crowd.db (SQLite)
+        │  Aufträge (SSE), Berichte (POST /api/runner/…)
+     Runner, einer pro Computer ─── Repositories, Worktrees
+        │  stdin und stdout
+     Claude Code, Codex, Antigravity, …
+        │  MCP: Werkzeuge für das Board (POST /api/tools/…)
+     Server
 ```
 
-## Design
+Ein Server ist ein Team. Runner verbinden sich immer von sich aus zum Server. So funktioniert es auch hinter einem Router, und Code verlässt den Computer nur über Git oder als Diff, den jemand ansieht. Fehlt Git auf einem Computer, sagt die erste Seite, wie man es bekommt, und geht von selbst weiter, sobald es da ist.
 
-Verbindlich für Desktop und Web ist [BRAND_GUIDE.md](./BRAND_GUIDE.md). Tokens: `brand/tailwind-v4-theme.css`, eingebunden in `app/globals.css`.
+Aufträge und Berichte sind nummeriert. Bricht die Verbindung ab, kommt danach genau das nach, was fehlt, und nichts zählt doppelt. Alle 20 Sekunden sagen beide Seiten etwas. Wer dreimal nicht antwortet, gilt als offline und erfährt später, was inzwischen entschieden wurde. Nachrichten an seine Agenten warten so lange, und was sie zuletzt geändert haben, bleibt lesbar.
 
-- Nur Light Mode. Canvas `#f4f4f5`, Surface `#ffffff`, Muted `#eaeaec`.
-- Ink und Akzent `#1a1c21`. Sekundärtext `#565b60`. Text auf Akzent `#ffffff`.
-- Borders 1px: `#1a1c211a` und `#1a1c2138`. Keine Box-Shadows.
-- Schrift Instrument Sans, Gewichte 400 und 500, geladen über `next/font` in `app/layout.tsx`.
-- Die Workspace-Oberfläche ist dicht und ruhig. Überschriften Gewicht 500 mit negativem Tracking. Gewicht 700 ist für diese Oberflächen nicht vorgesehen.
-- Buttons Pill `999px`. Karten 12px, große Panels 16px.
-- Die Beispielseite bleibt innerhalb von 1232px. Der Desktop-Workspace füllt das Fenster.
-- Kachelfarben nur aus der Palette: Petrol `#1e4a55`, Olive `#3f3d33`, Graphite `#2b2d31`, Sky `#bccbdb`, Sand `#d6d1c4`, Sage `#c3cdc6`, Mist `#dfe4e3`.
-- Status: aktiv = Petrol auf Sky, wartet = Ink auf Sand, fertig = Graphite auf Sage. Neutrale Badges `#eaeaec`.
+Alle Tabs eines Browsers teilen sich eine Live-Verbindung (`line-worker.ts`), denn ohne HTTPS erlauben Browser nur sechs pro Server. Kann ein Browser das nicht, hat jeder Tab seine eigene und gibt sie nach einer Minute im Hintergrund zurück.
 
-## Werkzeuge
+Kennt das Programm eines Agenten sein Gespräch nicht mehr (erster Start gescheitert, alte Sitzung gelöscht), bekommt es mit der nächsten Nachricht das Wichtigste noch einmal gesagt. Was ein Agent geändert hat, bleibt nach dem Ende in der Datenbank, auch wenn seine Arbeitskopie weg ist.
 
-Der Stand liegt in einer Datei außerhalb der Worktrees, damit jeder Agent denselben Stand sieht. Standardpfad: `~/.vie/vie-hack/control-plane.json`.
+Bilder und Dateien, die jemand mitschickt, liegen in der Datenbank (Tabelle `attachments`) und gehören entweder zu einer Aufgabe oder zum Gespräch mit einem Agenten. Danach richtet sich, wer sie öffnen darf. Der Browser verkleinert große Bilder, bevor er sie schickt. Der Computer legt sie in der Arbeitskopie unter `.crowd-files` ab. Dieser Ordner enthält eine `.gitignore`, die alles darin ausnimmt, auch sich selbst. So darf jedes Programm dort lesen, und nichts davon landet im Commit. Claude Code, Codex und Agenten über ACP bekommen Bilder zusätzlich direkt zu sehen.
 
-Claude Code, Codex und Grok Build rufen denselben Stand über MCP auf: `npm run mcp`. Jeder Agent bekommt einen eigenen Git-Worktree und einen Branch ab dem Default-Branch. Auf dem Default-Branch wird nicht editiert.
+Anmerkungen an einzelnen Zeilen einer Änderung gehören zur Nachricht, mit der sie abgeschickt werden (`comments`). Bis dahin liegen sie nur im Browser. Weil sich Zeilennummern verschieben, solange ein Agent arbeitet, trägt jede Anmerkung auch die Zeilen selbst bei sich. Der Agent bekommt alles als einen Text, die Zeilen darin mit `>` davor (`src/shared/comments.ts`). Menschen sehen die Anmerkungen einzeln.
 
-Ein Agent startet einen anderen mit `delegate_task`. Das Kind bekommt nur den Task-Text, keine vorherige Unterhaltung, und arbeitet im eigenen Worktree. `task_status`, `task_cancel` und `task_complete` gehören dazu. `message_agent` schickt eine einzelne Nachricht, ohne Verlauf. `read_plan` und `update_plan` lesen und ändern den Plan. `announce_claim` meldet Dateien vor dem Edit. `resolve_conflict` nimmt eine Datei, gibt sie ab, oder sperrt sie. `read_markdown` und `write_markdown` lesen und schreiben Markdown. Schreiben passiert im Worktree des Agents, nach dem Claim.
+„Try it“ startet das Projekt aus der Arbeitskopie eines Agenten (`src/runner/trial.ts`). Den Befehl dafür legt ein Admin einmal pro Projekt fest (`run`), weil er auf den Computern aller läuft; Vorschläge kommen aus `package.json`, `Makefile` und Ähnlichem. Das Programm bekommt einen freien Port in `$PORT`. Die Adresse liest der Computer aus der Ausgabe, sonst fragt er den Port ab. Was läuft, weiß nur der Computer: Nach einem Neustart des Servers meldet er es erneut. Es endet mit dem Agenten, und erst danach wird dessen Arbeitskopie gelöscht. Ein Tunnel nach außen ist nicht dabei, die Adresse gilt also nur auf dem Computer des Agenten.
 
-Dieselben Lese-Operationen liegen unter `GET /api/control-plane`. `POST` ändert den Plan, Claims und Nachrichten, hört nur auf `127.0.0.1`, verlangt `application/json` und das Token aus `~/.vie/vie-hack/token`. Einen Agent starten, einen Checkout anhängen, oder einen Prozess beenden geht nur über MCP. Die Oberfläche zeigt den Task und die Nachricht, die ein Agent ausdrücklich geschickt hat, und keinen Transcript. Ein laufender Agent ist an seine `VIE_AGENT_ID` gebunden.
+Die Arbeitskopie räumt der Computer weg, auf dem sie liegt. Ist er gerade aus, wartet das in der Tabelle `chores`, bis er wieder da ist. Zu welchem Repository eine Arbeitskopie gehört, sagt sie selbst (`cameFrom` in `git.ts`), denn der Ordner des Projekts kann inzwischen ein anderer sein. Wird ein verschobener Ordner neu hinzugefügt, erkennt der Server das Projekt am Remote oder am ersten Commit wieder, und `relink` verbindet die Arbeitskopien mit dem neuen Ort.
 
-## Stand
+Zu einem Pull Request merkt sich der Server, welchen Stand aller Dateien er zuletzt gepusht hat. Daran erkennt er, ob der Agent seitdem weitergearbeitet hat. Schlägt auf GitHub eine Prüfung fehl, bekommt der Agent auf Knopfdruck das Ende ihres Protokolls.
 
-**Beispiel, im Repo**
+| Ordner | Inhalt |
+|---|---|
+| `app/` | Seiten, Styles und Routen (Next.js) |
+| `src/ui/` | Oberfläche. `store.ts` hält den Live-Stand |
+| `src/server/` | Regeln und Daten. `rpc.ts` listet jede Aktion, `db.ts` das Schema |
+| `src/runner/` | Läuft auf jedem Computer mit Agents. `drivers/` spricht mit den Programmen |
+| `src/shared/` | Typen und das Protokoll zwischen Server und Runner |
+| `desktop/` | Desktop-App (Electron) |
+| `scripts/` | Start, Build, Icons |
+| `tests/` | Schnelle Tests, und in `e2e/` echte Server, Browser und App |
 
-- [x] Datenmodell, Overlap-Helfer, Beispieldaten ohne Prompt-Text
-- [x] Statische Web-Ansicht des Team-Stands, Imploa Tokens und Logo
-- [x] Next.js, TypeScript, Tailwind CSS v4
+### Agents anbinden
 
-**Werkzeug**
+Ein Treiber übersetzt ein Programm in gemeinsame Ereignisse: Text, Schritt, Plan, Frage, Ende. Es gibt fünf: `claude.ts` (Stream-JSON), `codex.ts` (App-Server), `acp.ts` ([Agent Client Protocol](https://agentclientprotocol.com), für alle anderen bekannten), `plain.ts` (irgendein Befehl) und `practice.ts` (ein festes Skript ohne KI, zum Ausprobieren und Testen). Ein weiteres Programm mit ACP ist ein Eintrag in `harnesses.ts`.
 
-- [x] Gemeinsamer Stand: Projekte, Agents, Claims, Ablauf, Plan, Nachrichten, Delegationen
-- [x] Eigener Worktree und Branch pro Agent
-- [x] MCP: Plan lesen und ändern, Nachricht an einen Agent, Konflikt auflösen, Subagent starten
-- [x] `GET` und `POST /api/control-plane` für die Oberfläche
-- [x] Flag für überlappende Pull Requests
-- [x] Markdown im Worktree des Agents lesen und schreiben
-- [x] Oberfläche an `/api/control-plane` hängen.
-- [x] Desktop-App (Electron): `npm run desktop`, `npm run desktop:pack`
-- [x] Setup: Person, Harnesses (Claude Code, Codex, Grok Build, eigene), Projekte aus einem lokalen Checkout
-- [x] Agent aus dem Workspace starten: eigener Worktree, Terminal-Sitzung mit MCP, Stoppen gibt Claims frei
+Claude Code kann nach dem Ende einer Runde von selbst weitermachen, wenn etwas im Hintergrund fertig wird. Laufen noch eigene Helfer, bleibt die Runde deshalb offen. Läuft nur noch ein Befehl, endet sie, denn der läuft vielleicht für immer. Meldet er sich später doch, beginnt eine neue Runde (`again` im Protokoll). Wer gestoppt wurde, fängt nie von selbst wieder an.
+
+Jeder Agent bekommt dazu Werkzeuge für das Board: Plan lesen, Aufgaben anlegen und ändern, Dateien reservieren und freigeben, einem Agent schreiben, einen Helfer starten, einen Menschen fragen.
+
+### Sicherheit
+
+- Passwörter mit scrypt. Von Sitzungen, Einladungen und Runner-Tokens liegt nur ein Hash in der Datenbank. GitHub-Logins sind mit AES-256-GCM verschlüsselt. Endet eine Sitzung, enden sofort auch ihre offenen Live-Verbindungen. Verlässt jemand das Team, halten die eigenen Agents an, die Computer sind sofort getrennt, und selbst erstellte Einladungs- und Passwort-Links gelten nicht mehr. Letzteres gilt auch, wenn jemand kein Admin mehr ist. Die Einträge getrennter Computer bleiben in der Datenbank, denn an ihnen hängen die Gespräche.
+- Alleine genutzt hört der Server nur auf `127.0.0.1`. Der erste Zugang braucht den Schlüssel aus dem Terminal.
+- Schreibende Anfragen brauchen den eigenen `Origin`. Anmelden und Verbinden sind in der Zahl der Versuche begrenzt.
+- Ein Agent hat die Rechte des Systembenutzers, unter dem er läuft. Auf einem Team-Server mit Docker ist das ein eigener Container ohne Zugriff auf Datenbank und Schlüssel. Ohne Docker laufen dort nur Agents, wenn man es ausdrücklich einschaltet.
+- Ein GitHub-Login geht nur an eigene Computer und den Server, nie an den Computer eines anderen.
+
+## Gestaltung
+
+Ruhig und hell, mit einem dunklen Gegenstück. Die Farben kommen aus dem [Brand Guide](BRAND_GUIDE.md) von Imploa: Canvas, Ink und die Töne Sky, Sand, Sage und Mist. Schrift ist Schibsted Grotesk, Code steht in Commit Mono. Die Werte stehen in `app/styles/base.css`. Text ist kurz, in ganzen Sätzen und ohne Fachwörter, die man nicht braucht.
+
+## Offen
+
+- Antigravity, Grok Build, OpenCode, Gemini CLI, Cursor und Copilot sind gegen ein Testprogramm auf Basis der offiziellen Protokoll-Bibliothek geprüft, noch nicht mit den echten Programmen.
+- GitHub: Anmelden, Repositories, Issues und der Stand von Pull Requests sind gegen das echte GitHub geprüft. Pushen, Öffnen und Mergen nur gegen einen Nachbau.
+- Benachrichtigungen sind mit Chrome und dem echten Push-Dienst geprüft, noch nicht auf einem iPhone.
+- Windows ist nicht geprüft. Dort hilft WSL.
+- Die macOS-App ist nur für den eigenen Computer signiert. Zum Weitergeben braucht sie einen Developer Account.
+- Aus Version 1 (`~/.vie/vie-hack`) wird nichts übernommen. Die alten Dateien bleiben, wo sie sind.

@@ -9,7 +9,7 @@ Ablage in diesem Repository:
 | `brand/imploa-tokens.css` | CSS-Custom-Properties |
 | `brand/tailwind-v4-theme.css` | Tailwind v4 `@theme` |
 | `brand/tailwind-v3.config.js` | Tailwind v3 Referenz, nicht das aktive Setup |
-| `app/globals.css` | dieselben Tokens, an `next/font` angebunden |
+| `app/styles/base.css` | die Tokens von Crowd Controll. Farben gehen auf diese Palette zurück, Schrift und Dark Mode sind eigen |
 
 Die Werte unten sind unverändert aus der Website extrahiert. Pfade in Abschnitt 4 zeigen die ursprüngliche Extraktion, nicht die Repo-Ablage.
 

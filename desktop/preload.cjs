@@ -1,21 +1,20 @@
-// Bridge for the workspace page. Shape: VieDesktopBridge in src/control-plane/setup-types.ts.
+/** What pages can ask the desktop app for. See src/ui/desktop.ts for the other side. */
 "use strict";
 
 const { contextBridge, ipcRenderer } = require("electron");
 
-const versionArg = process.argv.find((arg) => arg.startsWith("--vie-version="));
+const mark = () => document.documentElement.classList.add("desktop", `desktop-${process.platform}`);
+if (document.documentElement) mark();
+else addEventListener("DOMContentLoaded", mark, { once: true });
 
-function markDesktop() {
-  document.documentElement.classList.add("vie-desktop", `vie-${process.platform}`);
-}
-if (document.readyState === "loading") window.addEventListener("DOMContentLoaded", markDesktop);
-else markDesktop();
-
-contextBridge.exposeInMainWorld("vie", {
-  isDesktop: true,
-  platform: process.platform,
-  version: versionArg ? versionArg.slice("--vie-version=".length) : "0.0.0",
-  pickFolder: () => ipcRenderer.invoke("vie:pickFolder"),
-  revealPath: (target) => ipcRenderer.invoke("vie:revealPath", target),
-  openExternal: (url) => ipcRenderer.invoke("vie:openExternal", url),
+contextBridge.exposeInMainWorld("crowdDesktop", {
+  go: (where) => ipcRenderer.invoke("crowd:go", where),
+  status: (status) => ipcRenderer.send("crowd:status", status),
+  notify: (note) => ipcRenderer.send("crowd:notify", note),
+  connect: (code) => ipcRenderer.invoke("crowd:connect", code),
+  onOpen: (listener) => {
+    const handler = (_event, path) => listener(path);
+    ipcRenderer.on("crowd:open", handler);
+    return () => ipcRenderer.off("crowd:open", handler);
+  },
 });
