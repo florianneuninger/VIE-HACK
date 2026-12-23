@@ -120,6 +120,8 @@ export function Menu({ trigger, entries, align = "end" }: { trigger: ReactElemen
 export interface Choice {
   value: string;
   label: string;
+  /** Said instead once it is chosen, where there is little room. */
+  short?: string;
   help?: string;
   icon?: ReactNode;
   disabled?: boolean;
@@ -131,7 +133,7 @@ export function Picker({ label, value, choices, onChange, icon, boxed, id }: { l
     <BaseSelect.Root value={value} onValueChange={(next) => next !== null && onChange(next)} items={choices}>
       <BaseSelect.Trigger className={boxed ? "picker picker-boxed" : "picker"} aria-label={`${label}: ${current?.label ?? "not set"}`} id={id}>
         {current?.icon ?? icon}
-        <span className="cut">{current?.label ?? label}</span>
+        <span className="cut">{current?.short ?? current?.label ?? label}</span>
         <CaretDown size={11} weight="bold" />
       </BaseSelect.Trigger>
       <BaseSelect.Portal>

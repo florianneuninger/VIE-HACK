@@ -2,6 +2,7 @@
 import type { AgentBrief, ProjectBrief, Report, Reports, Touched } from "../shared/protocol.ts";
 import { inSentence, pickName, titleFrom } from "../shared/names.ts";
 import { LIVE_STATES, type Answer, type Ask, type Attachment, type CodeComment, type Item, type Leash } from "../shared/types.ts";
+import { commandIn } from "../shared/commands.ts";
 import { commentsText } from "../shared/comments.ts";
 import { attach, dropFiles, handOver } from "./attachments.ts";
 import { agentsHere, atLeast, type PersonRow } from "./auth.ts";
@@ -29,6 +30,7 @@ import {
   type ComputerRow,
   type ProjectRow,
 } from "./board.ts";
+import { checked } from "./commands.ts";
 import { digest, seal, secret, unseal } from "./crypto.ts";
 import { all, atomic, newId, now, one, run } from "./db.ts";
 import { tokenOn, type KeptPull } from "./github.ts";
@@ -97,7 +99,7 @@ export function projectBrief(project: ProjectRow, computerId: string): ProjectBr
   };
 }
 
-function agentBrief(row: AgentRow): AgentBrief {
+export function agentBrief(row: AgentRow): AgentBrief {
   const token = row.token ? unseal(row.token) : null;
   if (!token) throw new Oops("token", "This agent can no longer be reached. Start a new one.");
   return {
@@ -107,7 +109,9 @@ function agentBrief(row: AgentRow): AgentBrief {
     harness: row.harness,
     command: customHarnesses().find((item) => item.id === row.harness)?.command ?? null,
     model: row.model,
+    effort: row.effort,
     leash: row.leash,
+    planning: row.planning === 1,
     token,
     branch: row.branch,
     folder: row.folder,
@@ -127,7 +131,10 @@ export interface StartInput {
   computerId: string;
   harness: string;
   model?: string | null;
+  effort?: string | null;
   leash: Leash;
+  /** Show a plan first. */
+  planning?: boolean;
   open?: boolean;
   parentId?: string | null;
 }
@@ -151,6 +158,7 @@ export function startAgent(person: PersonRow, input: StartInput): { agentId: str
   if (!project.remote && !projectBrief(project, computer.id).path) {
     throw new Oops("no_folder", `${project.name} is a folder on another computer. Pick that computer, or connect the project to GitHub.`);
   }
+  const { model, effort, planning } = checked(harness, { model: input.model ?? null, effort: input.effort ?? null, planning: input.planning ?? false });
   const id = newId("agt");
   const token = secret();
   const { taskId, files } = atomic(() => {
@@ -179,8 +187,8 @@ export function startAgent(person: PersonRow, input: StartInput): { agentId: str
     const taken = new Set(all<{ name: string }>("select name from agents where state <> 'done'").map((row) => row.name));
     const name = pickName(taken);
     run(
-      `insert into agents (id, name, project_id, task_id, computer_id, owner_id, parent_id, harness, model, leash, state, doing, token_hash, token, open, created_at, updated_at)
-       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'starting', 'Getting ready', ?, ?, ?, ?, ?)`,
+      `insert into agents (id, name, project_id, task_id, computer_id, owner_id, parent_id, harness, model, effort, leash, planning, state, doing, token_hash, token, open, created_at, updated_at)
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'starting', 'Getting ready', ?, ?, ?, ?, ?)`,
       id,
       name,
       project.id,
@@ -189,8 +197,10 @@ export function startAgent(person: PersonRow, input: StartInput): { agentId: str
       person.id,
       input.parentId ?? null,
       harness.id,
-      input.model ?? null,
+      model,
+      effort,
       input.leash,
+      Number(planning),
       digest(token),
       seal(token),
       input.open ? 1 : 0,
@@ -213,7 +223,9 @@ export function startAgent(person: PersonRow, input: StartInput): { agentId: str
 const RECALL = 24_000;
 
 function earlier(agentId: string, except: string[]): string {
-  const said = itemsOf(agentId)
+  const items = itemsOf(agentId);
+  const said = items
+    .slice(items.findLastIndex((item) => item.fresh) + 1)
     .filter((item) => !item.queued && !except.includes(item.id))
     .flatMap((item) => {
       if (item.kind === "agent" && item.text) return `You: ${item.text}`;
@@ -222,6 +234,7 @@ function earlier(agentId: string, except: string[]): string {
         return `${(item.by && one<{ name: string }>("select name from people where id = ?", item.by)?.name) || "Person"}: ${[item.text, item.comments && commentsText(item.comments), along].filter(Boolean).join(" ")}`;
       }
       if (item.kind === "note" && item.queued === false && item.text) return `Crowd Controll: ${item.text}`;
+      if (item.kind === "ask" && item.ask?.kind === "plan" && item.answer) return `You showed this plan:\n${item.answer.plan ?? item.ask.detail}\nAnswer: ${item.answer.note ?? "approved"}`;
       if (item.kind === "ask" && item.ask?.kind === "question" && item.answer) return item.ask.questions.map((question) => `You asked: ${question.question}\nAnswer: ${item.answer!.answers?.[question.id]?.join(", ") ?? ""}`);
       return [];
     });
@@ -281,11 +294,15 @@ export function say(person: PersonRow, agentId: string, { text, files = [], comm
   const clean = text.trim();
   if (!clean && files.length === 0 && comments.length === 0) throw new Oops("invalid", "Write a message first.");
   if (row.state === "done") throw new Oops("done", `${row.name} is finished and has gone home. Start a new agent instead.`);
+  const open = openAsk(row);
+  // Whoever writes while a plan waits for a yes wants something else in it.
+  const planned = open?.kind === "plan" && row.state === "asking" && isConnected(row.computer_id);
+  if (planned && files.length === 0 && !along) return answer(person, agentId, open.id, { option: "no", note: [clean, comments.length > 0 && commentsText(comments)].filter(Boolean).join("\n\n") });
   stay(row);
   const came = attach(person, files, { agentId });
   addItem(agentId, { kind: "person", text: clean, by: person.id, queued: true, ...(came.length > 0 && { files: came }), ...(comments.length > 0 && { comments }), ...(along && { output: along }), ...forLater(row) });
   if (!isLive(row)) sendQueued(row);
-  else if (interrupt) sendNow(person, agentId);
+  else if (interrupt || planned) sendNow(person, agentId);
 }
 
 /** Ends the current turn early, so waiting messages go out now. */
@@ -319,15 +336,18 @@ function unheard(row: AgentRow): Item[] {
 
 function sendQueued(row: AgentRow): boolean {
   if (!isConnected(row.computer_id)) return false;
-  const waiting = itemsOf(row.id).filter((item) => item.queued);
-  if (waiting.length === 0) return false;
+  const queued = itemsOf(row.id).filter((item) => item.queued);
+  if (queued.length === 0) return false;
+  // A command only works alone. The rest follows when it is done.
+  const command = queued.findIndex((item) => item.kind === "person" && commandIn(item.text ?? ""));
+  const waiting = command < 0 ? queued : queued.slice(0, command || 1);
   // They were said now, not when they were typed: move them below what the agent did meanwhile.
   for (const item of waiting) {
     run("delete from items where id = ?", item.id);
     publishItem({ type: "itemGone", agentId: row.id, itemId: item.id }, row.id);
     saveItem({ ...item, queued: false, forLater: undefined, at: now() });
   }
-  const lost = unheard(row).filter((item) => !waiting.some((other) => other.id === item.id || (!item.files && wordsOf(other) === wordsOf(item))));
+  const lost = command === 0 ? [] : unheard(row).filter((item) => !waiting.some((other) => other.id === item.id || (!item.files && wordsOf(other) === wordsOf(item))));
   const message = [...lost, ...waiting];
   saveAgent(row.id, { state: "starting", doing: "Reading your message", ask: null, unseen: 0 });
   deliver(agentRow(row.id), message.map(wordsOf).join("\n\n"), row.owner_id, message.map((item) => item.id), message.flatMap((item) => item.files ?? []));
@@ -347,7 +367,7 @@ export function answer(person: PersonRow, agentId: string, askId: string, given:
   const row = steerable(person, agentId);
   const open = openAsk(row);
   if (!open || open.id !== askId) throw new Oops("answered", "Someone already answered that, or it is no longer needed.", 409);
-  if (open.kind === "permission" && !open.options.some((option) => option.id === given.option)) throw new Oops("invalid", "Pick one of the answers.");
+  if (open.kind !== "question" && !open.options.some((option) => option.id === given.option)) throw new Oops("invalid", "Pick one of the answers.");
   if (open.kind === "question" && open.questions.some((question) => !(given.answers?.[question.id]?.length))) {
     throw new Oops("invalid", "Answer every question first.");
   }
@@ -369,7 +389,8 @@ export function answer(person: PersonRow, agentId: string, askId: string, given:
   }
   tell(row.computer_id, { type: "answer", agentId, askId, answer: given });
   saveAnswer();
-  saveAgent(agentId, { ask: null, state: "working", doing: "Carrying on", unseen: 0 });
+  const approved = open.kind === "plan" && open.options.find((option) => option.id === given.option)?.tone === "yes";
+  saveAgent(agentId, { ask: null, state: "working", doing: open.kind !== "plan" ? "Carrying on" : approved ? "Getting to work" : "Changing the plan", unseen: 0, ...(approved && { planning: 0 }) });
 }
 
 export function stop(person: PersonRow, agentId: string): void {
@@ -900,8 +921,8 @@ function handleReport(computerId: string, report: Report): void {
       saveItem({ id: report.ask.id, agentId, at: report.ask.at, kind: "ask", ask: report.ask });
       saveAgent(agentId, { ask: JSON.stringify(report.ask), state: "asking", doing: null, unseen: 1 });
       return notify(row.owner_id, {
-        title: `${row.name} needs an answer`,
-        body: report.ask.kind === "question" ? report.ask.title : `${report.ask.title}${report.ask.detail ? `: ${report.ask.detail.slice(0, 120)}` : ""}`,
+        title: report.ask.kind === "plan" ? `${row.name} has a plan` : `${row.name} needs an answer`,
+        body: report.ask.kind === "plan" ? `Have a look, and say if it fits: ${taskRow(row.task_id).title}` : report.ask.kind === "question" ? report.ask.title : `${report.ask.title}${report.ask.detail ? `: ${report.ask.detail.slice(0, 120)}` : ""}`,
         url: `/a/${agentId}`,
         tag: agentId,
       });
@@ -909,6 +930,9 @@ function handleReport(computerId: string, report: Report): void {
     case "again":
       // While its work is being merged, that is no longer of interest.
       if (row.state === "ready" && !leaving().has(agentId)) saveAgent(agentId, { state: "working", doing: "Carrying on", unseen: 0 });
+      return;
+    case "planning":
+      if (row.planning !== Number(report.on)) saveAgent(agentId, { planning: Number(report.on) });
       return;
     case "askGone":
       if (row.ask && (JSON.parse(row.ask) as Ask).id === report.askId) saveAgent(agentId, { ask: null, state: "working" });

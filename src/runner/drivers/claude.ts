@@ -1,12 +1,12 @@
 /** Claude Code, through the same stream its SDK uses. */
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Leash, StepKind } from "../../shared/types.ts";
+import type { Command, Gauge, Leash, StepKind } from "../../shared/types.ts";
 import { agentEnv, endTree } from "../env.ts";
 import { lines } from "../peer.ts";
-import { ALLOW, ALWAYS, REFUSE, clip, firstLine, heldBy, isInside, reminded, short, type Driver, type Events, type LocalFile, type Outcome, type Setup } from "./driver.ts";
+import { ALLOW, ALWAYS, REFUSE, clip, firstLine, heldBy, isInside, planAsk, reminded, revise, short, type Driver, type Events, type LocalFile, type Manner, type Outcome, type Setup } from "./driver.ts";
 
 type Json = Record<string, unknown>;
 interface Block {
@@ -22,6 +22,8 @@ interface Block {
 
 const EDITS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 const QUIET = new Set(["TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "AskUserQuestion", "ToolSearch", "ExitPlanMode", "EnterPlanMode"]);
+/** While it plans, it keeps the plan in a file of its own. That is no change to the project. */
+const PLAN_FILE = /[\\/]\.claude[\\/]plans[\\/][^\\/]+\.md$/;
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 const count = (value: unknown) => (text(value) ? text(value).replace(/\n$/, "").split("\n").length : 0);
 
@@ -58,11 +60,20 @@ function describe(folder: string, name: string, input: Json): { step: StepKind; 
   return { step: "other", label, doing: `Using ${label}` };
 }
 
+const thousands = (tokens: number) => (tokens < 1000 ? String(tokens) : `${Math.round(tokens / 1000)}k`);
+
 function output(content: unknown): string {
   if (typeof content === "string") return clip(content);
   if (!Array.isArray(content)) return "";
   return clip((content as Block[]).map((part) => part.text ?? "").filter(Boolean).join("\n"));
 }
+
+/** As its first answer lists them. */
+export const claudeCommands = (list: { name: string; description?: string; argumentHint?: string }[] | undefined): Command[] =>
+  (list ?? []).map(({ name, description, argumentHint }) => ({ name, about: firstLine(description ?? "", 160), ...(argumentHint?.trim() && { hint: argumentHint.trim() }) }));
+
+const SERVER_STATES: Record<string, Gauge["servers"][number]["state"]> = { connected: "on", pending: "off", disabled: "off", "needs-auth": "login", failed: "failed" };
+const LIMITS: Record<string, string> = { five_hour: "This session, 5 hours", seven_day: "This week", seven_day_opus: "This week, Opus", seven_day_sonnet: "This week, Sonnet" };
 
 export async function openClaude(setup: Setup, events: Events): Promise<Driver> {
   // In a file only this user can read, because the process list is public.
@@ -73,6 +84,13 @@ export async function openClaude(setup: Setup, events: Events): Promise<Driver> 
   let session = setup.session;
   let child: ChildProcess | null = null;
   let turn: { done(outcome: Outcome): void; stopping: boolean; text: string; earlier: string; files: LocalFile[] } | null = null;
+  let manner: Manner = setup;
+  /** What the running program was last set to. */
+  let current = { model: "default", effort: null as string | null, planning: false };
+  let commands: Command[] = [];
+  /** Everything it said, by the ids it gives its messages. */
+  const told = new Set<string>();
+  const calls = new Map<string, { done(result: Json): void; fail(error: Error): void }>();
   let errors = "";
   let closed = false;
   /** What still runs in the background: commands, and helpers of its own. */
@@ -83,6 +101,13 @@ export async function openClaude(setup: Setup, events: Events): Promise<Driver> 
   let halted = false;
   const helpers = () => left.filter((task) => task.task_type !== "local_bash").length;
 
+  /** Asks the program itself something, apart from the conversation. */
+  const control = (request: Json) =>
+    new Promise<Json>((done, fail) => {
+      const id = randomUUID();
+      calls.set(id, { done, fail });
+      write({ type: "control_request", request_id: id, request });
+    });
   const write = (message: Json) => child?.stdin?.write(`${JSON.stringify(message)}\n`);
   const finish = (outcome: Outcome) => {
     const current = turn;
@@ -96,7 +121,13 @@ export async function openClaude(setup: Setup, events: Events): Promise<Driver> 
     const mine = child;
     child = null;
     left = [];
+    hangUp("Claude Code was stopped.");
     if (mine) endTree(mine);
+  };
+  /** Nobody is there to answer any more. */
+  const hangUp = (reason: string) => {
+    for (const call of calls.values()) call.fail(new Error(reason));
+    calls.clear();
   };
 
   function start(): void {
@@ -105,11 +136,13 @@ export async function openClaude(setup: Setup, events: Events): Promise<Driver> 
     const steps = new Map<string, ReturnType<typeof describe>>();
     let message = "";
     let writing: string[] = [];
-    let current: string | null = null;
+    let part: string | null = null;
     const args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages"];
-    args.push("--permission-prompt-tool", "stdio", "--permission-mode", "default", "--allowedTools", "mcp__crowd");
+    args.push("--permission-prompt-tool", "stdio", "--permission-mode", manner.planning ? "plan" : "default", "--allowedTools", "mcp__crowd");
     args.push("--mcp-config", config, "--append-system-prompt", setup.instructions);
-    if (setup.model && setup.model !== "default") args.push("--model", setup.model);
+    current = { model: manner.model ?? "default", effort: manner.effort, planning: manner.planning };
+    if (current.model !== "default") args.push("--model", current.model);
+    if (current.effort) args.push("--effort", current.effort);
     const resumed = session !== null;
     if (session) args.push("--resume", session);
     const mine = spawn("claude", args, { cwd: setup.folder, env: agentEnv(), stdio: ["pipe", "pipe", "pipe"], detached: process.platform !== "win32" });
@@ -128,16 +161,16 @@ export async function openClaude(setup: Setup, events: Events): Promise<Driver> 
     const gone = (reason: string) => {
       if (child !== mine || forgotten(reason)) return;
       child = null;
+      hangUp(reason);
       finish(turn?.stopping ? { outcome: "stopped" } : { outcome: "failed", error: reason });
     };
     mine.on("error", (error: NodeJS.ErrnoException) => gone(error.code === "ENOENT" ? "Claude Code is not installed on this computer." : error.message));
     mine.on("close", (code) => gone(errors.trim().split("\n").slice(-5).join("\n") || `Claude Code stopped (code ${code}).`));
 
-    write({
-      type: "control_request",
-      request_id: randomUUID(),
-      request: { subtype: "initialize", hooks: { PreToolUse: [{ matcher: "Edit|Write|MultiEdit|NotebookEdit", hookCallbackIds: ["locks"] }] } },
-    });
+    control({ subtype: "initialize", hooks: { PreToolUse: [{ matcher: "Edit|Write|MultiEdit|NotebookEdit", hookCallbackIds: ["locks"] }] } }).then(
+      (result) => (commands = claudeCommands(result.commands as Parameters<typeof claudeCommands>[0])),
+      () => {},
+    );
 
     lines(mine.stdout!, (line) => {
       // The last words of a program that was ended are not about the turn that runs now.
@@ -147,6 +180,12 @@ export async function openClaude(setup: Setup, events: Events): Promise<Driver> 
         event = JSON.parse(line) as Json;
       } catch {
         return;
+      }
+      if (event.type === "control_response") {
+        const { request_id, subtype, response, error } = event.response as { request_id: string; subtype: string; response?: Json; error?: string };
+        const call = calls.get(request_id);
+        calls.delete(request_id);
+        return subtype === "success" ? call?.done(response ?? {}) : call?.fail(new Error(error || "Claude Code could not do that."));
       }
       if (event.type === "control_request") return void answer(event).catch((error: Error) => console.error("claude:", error.message));
       // What a helper inside Claude Code says stays inside.
@@ -160,6 +199,14 @@ export async function openClaude(setup: Setup, events: Events): Promise<Driver> 
         const done = halted ? null : events.again();
         if (done) turn = { done, stopping: false, text: "", earlier: "", files: [] };
         else halt();
+      } else if (event.type === "system" && event.subtype === "status") {
+        const planning = event.permissionMode === "plan";
+        if (event.status === "compacting") events.doing("Summing up the conversation");
+        // It can begin to plan by itself, and stops when someone said yes.
+        if (typeof event.permissionMode === "string" && planning !== current.planning) events.planning((current.planning = planning));
+      } else if (event.type === "system" && event.subtype === "compact_boundary") {
+        const { pre_tokens: before, post_tokens: after } = (event.compact_metadata ?? {}) as { pre_tokens?: number; post_tokens?: number };
+        events.item({ id: randomUUID(), kind: "note", text: `Summed up the conversation so far${before && after ? `, from ${thousands(before)} to ${thousands(after)} tokens` : ""}.` });
       } else if (event.type === "system" && event.subtype === "background_tasks_changed") {
         left = (event.tasks as typeof left | undefined) ?? [];
         // It should go on now. If it does not, this was all.
@@ -171,23 +218,27 @@ export async function openClaude(setup: Setup, events: Events): Promise<Driver> 
       } else if (event.type === "system" && event.subtype === "task_progress") {
         if (waiting && text(event.description)) events.doing(firstLine(text(event.description), 80));
       } else if (event.type === "stream_event" && !nested) {
-        const part = event.event as { type: string; index?: number; message?: { id?: string }; content_block?: Block; delta?: { type: string; text?: string } };
-        if (part.type === "message_start") {
-          message = part.message?.id ?? randomUUID();
+        const news = event.event as { type: string; index?: number; message?: { id?: string }; content_block?: Block; delta?: { type: string; text?: string } };
+        if (news.type === "message_start") {
+          message = news.message?.id ?? randomUUID();
           writing = [];
-          current = null;
-        } else if (part.type === "content_block_start") {
-          current = part.content_block?.type === "text" ? `${message}-${part.index}` : null;
-          if (current) {
-            writing.push(current);
+          part = null;
+        } else if (news.type === "content_block_start") {
+          part = news.content_block?.type === "text" ? `${message}-${news.index}` : null;
+          if (part) {
+            writing.push(part);
             events.doing("Writing");
-          } else if (part.content_block?.type === "thinking") events.doing("Thinking");
-        } else if (part.type === "content_block_delta" && part.delta?.type === "text_delta" && current) events.delta(current, part.delta.text ?? "");
+          } else if (news.content_block?.type === "thinking") events.doing(current.planning ? "Planning" : "Thinking");
+        } else if (news.type === "content_block_delta" && news.delta?.type === "text_delta" && part) events.delta(part, news.delta.text ?? "");
       } else if (event.type === "assistant" && !nested) {
+        // Once it has summed up the conversation, it repeats what it kept of it.
+        const uuid = text(event.uuid);
+        if (uuid && told.has(uuid)) return;
+        told.add(uuid);
         for (const block of (event.message as { content: Block[] }).content) {
           if (block.type === "text") {
             // An empty one takes its id along, or the next text would show up twice.
-            const id = writing.shift() ?? randomUUID();
+            const id = (writing.shift() ?? uuid) || randomUUID();
             if (block.text?.trim()) events.item({ id, kind: "agent", text: block.text });
           }
           if (block.type !== "tool_use" || !block.id || !block.name) continue;
@@ -200,6 +251,10 @@ export async function openClaude(setup: Setup, events: Events): Promise<Driver> 
             });
           }
           if (QUIET.has(block.name)) continue;
+          if (EDITS.has(block.name) && PLAN_FILE.test(text(block.input?.file_path))) {
+            events.doing("Writing the plan");
+            continue;
+          }
           const step = describe(setup.folder, block.name, block.input ?? {});
           steps.set(block.id, step);
           events.doing(step.doing);
@@ -270,8 +325,20 @@ export async function openClaude(setup: Setup, events: Events): Promise<Driver> 
         if (!given) return reply({ behavior: "deny", message: "Nobody answered.", interrupt: true });
         return reply({ behavior: "allow", updatedInput: { ...input, answers: Object.fromEntries(Object.entries(given.answers ?? {}).map(([id, list]) => [id, list.join(", ")])) } });
       }
+      if (name === "EnterPlanMode") return reply({ behavior: "allow", updatedInput: input });
+      if (name === "ExitPlanMode") {
+        // Nobody asked for this plan, and nobody wants to be asked.
+        if (!manner.planning && leash === "off") return reply({ behavior: "allow", updatedInput: input });
+        const plan = text(input.plan) || (await readFile(text(input.planFilePath), "utf8").catch(() => ""));
+        const given = await events.ask(planAsk(plan || "It did not write its plan down. Look at what it says in the conversation."));
+        if (!given) return reply({ behavior: "deny", message: "Nobody answered.", interrupt: true });
+        if (given.option !== "yes") return reply({ behavior: "deny", message: revise(given.note) });
+        manner = { ...manner, planning: false };
+        return reply({ behavior: "allow", updatedInput: { ...input, plan: given.plan?.trim() || plan } });
+      }
       const path = text(input.file_path) || text(input.notebook_path);
-      const free = leash === "off" || (leash === "normal" && EDITS.has(name) && isInside(setup.folder, path));
+      if (current.planning && EDITS.has(name)) return reply({ behavior: "deny", message: "You are planning. Do not change files before the person has approved your plan." });
+      const free = (leash === "off" && !current.planning) || (leash === "normal" && EDITS.has(name) && isInside(setup.folder, path));
       if (free) return reply({ behavior: "allow", updatedInput: input });
       const step = describe(setup.folder, name, input);
       const suggestions = (request.permission_suggestions ?? []).filter((item) => item.type !== "setMode");
@@ -292,6 +359,24 @@ export async function openClaude(setup: Setup, events: Events): Promise<Driver> 
     }
   }
 
+  /** Brings a program that is already running to how someone wants it now. */
+  async function adjust(): Promise<void> {
+    const model = manner.model ?? "default";
+    if (model !== current.model) {
+      await control({ subtype: "set_model", model });
+      current.model = model;
+    }
+    if (manner.effort !== current.effort) {
+      await control({ subtype: "apply_flag_settings", settings: { effortLevel: manner.effort } });
+      current.effort = manner.effort;
+    }
+    if (manner.planning !== current.planning) {
+      // Before it answers: its own news of this should not look like its own idea.
+      current.planning = manner.planning;
+      await control({ subtype: "set_permission_mode", mode: manner.planning ? "plan" : "default" });
+    }
+  }
+
   function say(): void {
     if (!turn) return;
     const message = session ? turn.text : reminded(turn.text, turn.earlier);
@@ -301,12 +386,20 @@ export async function openClaude(setup: Setup, events: Events): Promise<Driver> 
   }
 
   return {
-    send(message, earlier, files) {
+    send(message, earlier, files, wanted) {
       return new Promise<Outcome>((resolve) => {
         if (closed) return resolve({ outcome: "stopped" });
         turn = { done: resolve, stopping: false, text: message, earlier, files };
         halted = false;
-        say();
+        manner = wanted;
+        const mine = turn;
+        if (!child) return say();
+        // One that cannot be adjusted is started again, and picks up the conversation.
+        adjust().catch(halt).then(() => {
+          if (turn !== mine) return;
+          if (mine.stopping) finish({ outcome: "stopped" });
+          else say();
+        });
       });
     },
     interrupt() {
@@ -331,5 +424,25 @@ export async function openClaude(setup: Setup, events: Events): Promise<Driver> 
       if (child) endTree(child);
     },
     leftover: () => left.length > 0,
+    commands: () => commands,
+    async aside(question) {
+      if (!child) start();
+      const { response } = await control({ subtype: "side_question", question });
+      return text(response) || "Claude Code had no answer to that.";
+    },
+    async gauge() {
+      if (!child) start();
+      const [context, usage, servers] = await Promise.all([control({ subtype: "get_context_usage" }), control({ subtype: "get_usage" }).catch(() => ({}) as Json), control({ subtype: "mcp_status" }).catch(() => ({}) as Json)]);
+      const parts = (context.categories ?? []) as { name: string; tokens: number; kind?: string }[];
+      const limits = (usage.rate_limits ?? {}) as Record<string, { utilization?: number; resets_at?: string | null } | null>;
+      return {
+        context:
+          typeof context.totalTokens === "number" && typeof context.maxTokens === "number"
+            ? { used: context.totalTokens, max: context.maxTokens, parts: parts.filter((item) => item.kind === "used" && item.tokens > 0).map((item) => ({ label: item.name, tokens: item.tokens })) }
+            : null,
+        limits: Object.entries(LIMITS).flatMap(([id, label]) => (typeof limits[id]?.utilization === "number" ? [{ label, percent: limits[id].utilization, resets: limits[id].resets_at ?? null }] : [])),
+        servers: ((servers.mcpServers ?? []) as { name: string; status: string }[]).map((item) => ({ name: item.name.replace(/^plugin:/, "").replaceAll(":", " · "), state: SERVER_STATES[item.status] ?? "off" })),
+      };
+    },
   };
 }

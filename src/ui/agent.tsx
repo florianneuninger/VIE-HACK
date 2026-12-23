@@ -1,18 +1,21 @@
 "use client";
-import { ArrowClockwise, ArrowSquareOut, ArrowUp, CaretLeft, ChatCircle, Columns, DotsThree, Eye, EyeSlash, GitDiff, GitMerge, GitPullRequest, House, Stop, Trash, X } from "@phosphor-icons/react";
+import { ArrowClockwise, ArrowSquareOut, ArrowUp, CaretLeft, ChatCircle, Columns, DotsThree, Eye, EyeSlash, Gauge as GaugeIcon, GitDiff, GitMerge, GitPullRequest, House, Question, Stop, Trash, X } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import type { Agent, Attachment, FileChange, Leash } from "../shared/types";
+import { commandIn, meantBy, type Settings } from "../shared/commands";
+import type { Agent, Attachment, FileChange } from "../shared/types";
 import { act, patiently, Problem } from "./api";
 import { AddFiles, FileRow, useUpload } from "./attach";
+import { adjust, slashFor, tellSet } from "./commands";
 import { Critter } from "./critter";
 import { FileDiff, isLong, type DraftComment } from "./diff";
-import { WriteBox } from "./composer";
-import { LeashPicker } from "./launch";
-import { clashesOf, harnessLabel, moodOf } from "./look";
+import { SlashButton, WriteBox, type WriteHandle } from "./composer";
+import { EffortPicker, LeashPicker, ModelPicker } from "./launch";
+import { clashesOf, harnessLabel, harnessOf, moodOf } from "./look";
 import { ClashCard } from "./overlap";
 import { Avatar, Button, Changes, Confirm, Dialog, Field, IconButton, Menu, TextField, Tip } from "./parts";
+import { AsidePane, GaugePane, PlanIcon, PlanPane, useAsides, usePlans, type Pane } from "./panes";
 import { attempt, closeConversation, loadConversation, loadEarlier, toast, useBoard, useDraft, useKept } from "./store";
 import { Plan, Talk } from "./talk";
 import { TrialCard, TryButton } from "./trial";
@@ -40,7 +43,11 @@ function Loaded({ agent }: { agent: Agent }) {
   const task = tasks[agent.taskId];
   const project = projects[agent.projectId];
   const [refused, setRefused] = useState(false);
-  const [side, setSide] = useState<"talk" | "changes">("talk");
+  // Whoever comes here because of a plan wants to read it, also where only one of the two fits.
+  const [side, setSide] = useState<"talk" | Pane>(agent.ask?.kind === "plan" ? "plan" : "talk");
+  const [picked, setPicked] = useState<Pane | null>(null);
+  const [version, setVersion] = useState<string | null>(null);
+  const [opened, setOpened] = useState<Pane[]>([]);
   const [discarding, setDiscarding] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const mine = agent.ownerId === me.id;
@@ -71,9 +78,31 @@ function Loaded({ agent }: { agent: Agent }) {
   }, [agent.id, agent.unseen, mine]);
 
   const canReply = canSteer && !over;
-  const reply = useReply(agent, canReply);
   const changes = useChanges(agent);
   const hasChanges = agent.changes.files > 0;
+  const plans = usePlans(agent, items, canSteer);
+  const asides = useAsides(agent);
+  const openPlan = plans.open?.id;
+  // A new plan comes to the front, and leaves it when it is settled.
+  const [before, setBefore] = useState(openPlan);
+  if (before !== openPlan) {
+    setBefore(openPlan);
+    setPicked(null);
+    setVersion(null);
+    if (!openPlan && side === "plan") setSide("talk");
+  }
+  const panes: Pane[] = [...(plans.versions.length > 0 ? ["plan" as const] : []), ...(hasChanges ? ["changes" as const] : []), ...opened];
+  const pane = picked && panes.includes(picked) ? picked : openPlan ? "plan" : hasChanges ? "changes" : panes[0];
+  const show = (next: Pane) => {
+    if (next === "aside" || next === "gauge") setOpened((now) => (now.includes(next) ? now : [...now, next]));
+    setPicked(next);
+    setSide(next);
+  };
+  const hide = (gone: Pane) => {
+    setOpened((now) => now.filter((item) => item !== gone));
+    setSide("talk");
+  };
+  const reply = useReply(agent, canReply, { plans, asides, show, hasChanges });
   const shared = clashesOf(overlaps.filter((overlap) => overlap.agentIds.includes(agent.id)));
   const merge = () => act("merge", { agentId: agent.id });
   // With nothing to merge, taking over is the only thing left to do.
@@ -81,8 +110,14 @@ function Loaded({ agent }: { agent: Agent }) {
     <Finish agent={agent} computer={computers[agent.computerId]?.name ?? null} canSteer={canSteer} branch={project?.defaultBranch ?? "main"} onGithub={project?.github !== null && project?.github !== undefined} connected={github !== null} merge={merge} publish={() => setPublishing(true)} waiting={canReply ? reply.comments.length : 0} send={() => void reply.send()} tryIt={canSteer && project ? <TryButton agent={agent} project={project} /> : null} />
   );
 
+  const tabs = panes.length > 1 && (
+    <div className="tabs pane-tabs" role="tablist" aria-label="Next to the conversation">
+      <PaneTabs agent={agent} panes={panes} now={pane} onPick={show} />
+    </div>
+  );
+
   return (
-    <div className="agent" data-side={side} data-changes={hasChanges || undefined}>
+    <div className="agent" data-side={side !== "talk" && panes.includes(side) ? "pane" : "talk"} data-pane={pane}>
       <header className="agent-head">
         <Link href={`/p/${project?.slug}`} className="icon-btn agent-back" aria-label={`Back to ${project?.name}`}>
           <CaretLeft size={16} weight="bold" />
@@ -133,14 +168,12 @@ function Loaded({ agent }: { agent: Agent }) {
         )}
       </header>
 
-      {hasChanges && (
+      {pane && (
         <div className="tabs agent-tabs" role="tablist">
-          <button type="button" role="tab" aria-selected={side === "talk"} onClick={() => setSide("talk")}>
+          <button type="button" role="tab" aria-selected={side === "talk" || !panes.includes(side)} onClick={() => setSide("talk")}>
             <ChatCircle size={16} /> Conversation
           </button>
-          <button type="button" role="tab" aria-selected={side === "changes"} onClick={() => setSide("changes")}>
-            <GitDiff size={16} /> <Changes {...agent.changes} />
-          </button>
+          <PaneTabs agent={agent} panes={panes} now={side} onPick={show} />
         </div>
       )}
 
@@ -187,7 +220,15 @@ function Loaded({ agent }: { agent: Agent }) {
                     </Button>
                   </div>
                 )}
-                <Talk agent={agent} items={items} canAnswer={canSteer} />
+                <Talk
+                  agent={agent}
+                  items={items}
+                  canAnswer={canSteer}
+                  onPlan={(askId) => {
+                    setVersion(askId === plans.versions.at(-1)?.ask.id ? null : askId);
+                    show("plan");
+                  }}
+                />
               </>
             )}
             {shared.map((clash) => (
@@ -208,8 +249,17 @@ function Loaded({ agent }: { agent: Agent }) {
             {over && <p className="quiet reply-over">{agent.name} is done and has gone home. Start a new agent for anything else.</p>}
           </div>
         </section>
-        {hasChanges && (
-          <ChangesPane agent={agent} changes={changes} canEnd={canEnd && !live && !over && !agent.away} reply={canReply ? reply : null} onSent={() => setSide("talk")} />
+        {pane === "changes" && <ChangesPane agent={agent} changes={changes} canEnd={canEnd && !live && !over && !agent.away} reply={canReply ? reply : null} onSent={() => setSide("talk")} tabs={tabs} />}
+        {pane === "plan" && <PlanPane key={version ?? openPlan ?? "last"} agent={agent} plans={plans} shown={version} onShow={setVersion} canAnswer={canReply} tabs={tabs} />}
+        {pane === "aside" && <AsidePane agent={agent} asides={asides} onClose={() => hide("aside")} tabs={tabs} />}
+        {pane === "gauge" && (
+          <GaugePane
+            agent={agent}
+            onClose={() => hide("gauge")}
+            onCompact={canReply && harnessOf(agent, computers)?.can?.includes("compact") ? () => reply.send("/compact") : undefined}
+            onClear={canReply ? () => reply.send("/clear") : undefined}
+            tabs={tabs}
+          />
         )}
       </div>
 
@@ -228,6 +278,36 @@ function Loaded({ agent }: { agent: Agent }) {
       {publishing && task && <Publish agent={agent} title={task.title} body={items?.findLast((item) => item.kind === "agent")?.text ?? task.notes} onClose={() => setPublishing(false)} />}
     </div>
   );
+}
+
+function PaneTabs({ agent, panes, now, onPick }: { agent: Agent; panes: Pane[]; now: string | undefined; onPick: (pane: Pane) => void }) {
+  const looks: Record<Pane, ReactNode> = {
+    plan: (
+      <>
+        <PlanIcon size={16} /> Plan
+      </>
+    ),
+    changes: (
+      <>
+        <GitDiff size={16} /> <Changes {...agent.changes} />
+      </>
+    ),
+    aside: (
+      <>
+        <Question size={16} /> By the way
+      </>
+    ),
+    gauge: (
+      <>
+        <GaugeIcon size={16} /> Context
+      </>
+    ),
+  };
+  return panes.map((pane) => (
+    <button key={pane} type="button" role="tab" aria-selected={now === pane} onClick={() => onPick(pane)}>
+      {looks[pane]}
+    </button>
+  ));
 }
 
 /** What to do with the result. Shown where the eye already is: under the last message. */
@@ -440,15 +520,63 @@ function Publish({ agent, title: first, body: text, onClose }: { agent: Agent; t
 }
 
 /** What someone is about to say to an agent. Words, files and comments on the code go out together, wherever they press Send. */
-function useReply(agent: Agent, on: boolean) {
+function useReply(agent: Agent, on: boolean, { plans, asides, show, hasChanges }: { plans: ReturnType<typeof usePlans>; asides: ReturnType<typeof useAsides>; show: (pane: Pane) => void; hasChanges: boolean }) {
+  const computers = useBoard((state) => state.computers);
   const [text, setText] = useDraft(agent.id);
   const [files, setFiles] = useKept<Attachment>(`files.${agent.id}`);
   const [comments, setComments] = useKept<DraftComment>(`comments.${agent.id}`);
   const upload = useUpload(files.length, (file) => setFiles((now) => [...now, file]), !on);
   const said = text.trim();
   const ready = (said !== "" || files.length > 0 || comments.length > 0) && upload.pending === 0;
-  async function send() {
-    if (!ready) return;
+
+  /** What the app does itself. Returns what is left to say to the agent, or null. */
+  async function obey(typed: string): Promise<string | null> {
+    const harness = harnessOf(agent, computers);
+    const meant = meantBy(typed, harness, agent.model, true);
+    if (meant.type === "theirs") return typed;
+    if (meant.type === "more") setText(`${typed} `);
+    else if (meant.type === "no") {
+      toast(meant.why, true);
+      setText(typed);
+    } else if (meant.type === "set") {
+      await adjust(agent, meant.settings);
+      if (meant.say) return meant.say;
+      tellSet(agent.name, meant.words);
+    } else if (meant.name === "btw") {
+      show("aside");
+      void asides.ask(meant.rest);
+    } else if (meant.name === "context" || meant.name === "usage" || meant.name === "mcp") show("gauge");
+    else if (meant.name === "diff") {
+      if (hasChanges) show("changes");
+      else toast(`${agent.name} has changed nothing yet.`);
+    } else if (meant.name === "rename") await act("updateTask", { id: agent.taskId, title: meant.rest });
+    else if (meant.name === "clear") await act("clear", { agentId: agent.id });
+    else if (meant.name === "stop") await act("stop", { agentId: agent.id });
+    else if (meant.name === "compact" && plans.open) toast("Answer the plan first.", true);
+    // On its own: whatever else waits in the box is for the message after it.
+    else await act("say", { agentId: agent.id, text: typed });
+    return null;
+  }
+
+  async function send(given?: string) {
+    const typed = given ?? said;
+    if (given === undefined && !ready) return;
+    if (commandIn(typed)) {
+      if (given === undefined || text.trim().startsWith("/")) setText("");
+      const left = await attempt(() => obey(typed));
+      if (left === undefined) setText((now) => now || typed);
+      if (!left) return;
+      return deliver(left);
+    }
+    return deliver(typed);
+  }
+
+  async function deliver(said: string) {
+    // With nothing else to go along, it is about the plan that waits. So are the comments on it.
+    if (plans.ready && said && files.length === 0 && comments.length === 0) {
+      setText("");
+      return plans.revise(said);
+    }
     setText("");
     setFiles(() => []);
     setComments(() => []);
@@ -471,14 +599,18 @@ function useReply(agent: Agent, on: boolean) {
     upload,
     ready,
     send,
+    planned: plans.ready,
   };
 }
 type ReplyDraft = ReturnType<typeof useReply>;
 
 function Reply({ agent, live, reply }: { agent: Agent; live: boolean; reply: ReplyDraft }) {
   const { text, files, comments, upload } = reply;
-  const me = useBoard((state) => state.me);
+  const { me, computers } = useBoard();
   const project = useBoard((state) => state.projects[agent.projectId]);
+  const box = useRef<WriteHandle>(null);
+  const harness = harnessOf(agent, computers);
+  const tune = (settings: Settings) => void attempt(() => adjust(agent, settings));
   const running = agent.state === "starting" || agent.state === "working";
   return (
     <div className="composer-box" data-over={upload.over || undefined}>
@@ -486,11 +618,13 @@ function Reply({ agent, live, reply }: { agent: Agent; live: boolean; reply: Rep
         label={`Message to ${agent.name}`}
         value={text}
         onChange={reply.setText}
-        onSend={() => void reply.send()}
+        onSend={(given) => void reply.send(given)}
         enterSends
+        slash={slashFor(harness, agent.model, true, agent.away ? null : { agentId: agent.id })}
+        handle={box}
         projectId={project?.id}
         agentId={agent.id}
-        placeholder={comments.length > 0 ? "Anything else? Your comments go along" : agent.away ? `Its computer is offline. ${agent.name} reads this when it is back` : running ? "Add something for when it is done" : agent.state === "asking" ? "Answer above, or write something else" : `Tell ${agent.name} what to change`}
+        placeholder={comments.length > 0 ? "Anything else? Your comments go along" : agent.away ? `Its computer is offline. ${agent.name} reads this when it is back` : reply.planned ? "Approve the plan, or say what should be different" : running ? "Add something for when it is done" : agent.state === "asking" ? "Answer above, or write something else" : `Tell ${agent.name} what to change`}
       />
       {comments.length > 0 && (
         <ul className="notes" aria-label="Comments on the code">
@@ -511,11 +645,12 @@ function Reply({ agent, live, reply }: { agent: Agent; live: boolean; reply: Rep
       <FileRow files={files} pending={upload.pending} onDrop={reply.dropFile} />
       <div className="composer-foot">
         <div className="composer-pickers">
-          {agent.ownerId === me.id && agent.harness !== "practice" && (
-            <LeashPicker value={agent.leash} onChange={(leash: Leash) => void attempt(() => act("setLeash", { agentId: agent.id, leash }))} />
-          )}
+          <ModelPicker harness={harness} value={agent.model} onChange={(model) => tune({ model })} />
+          <EffortPicker harness={harness} model={agent.model} value={agent.effort} onChange={(effort) => tune({ effort })} />
+          {agent.ownerId === me.id && <LeashPicker harness={harness} value={agent.leash} planning={agent.planning} onChange={tune} />}
         </div>
         <div className="row">
+          <SlashButton box={box} />
           <AddFiles upload={upload} />
           {live && (
             <Button look="line" onClick={() => act("stop", { agentId: agent.id })}>
@@ -597,7 +732,7 @@ function useChanges(agent: Agent): Loadable {
 const COMMENTED = "crowd.commented";
 
 /** `reply` is null for those who may only look. */
-function ChangesPane({ agent, changes, canEnd, reply, onSent }: { agent: Agent; changes: Loadable; canEnd: boolean; reply: ReplyDraft | null; onSent: () => void }) {
+function ChangesPane({ agent, changes, canEnd, reply, onSent, tabs }: { agent: Agent; changes: Loadable; canEnd: boolean; reply: ReplyDraft | null; onSent: () => void; tabs: ReactNode }) {
   const { locks, agents } = useBoard();
   const [split, setSplit] = useState(false);
   const holder = (path: string) => {
@@ -613,8 +748,9 @@ function ChangesPane({ agent, changes, canEnd, reply, onSent }: { agent: Agent; 
     reply?.addComment(written);
   };
   return (
-    <aside className="changes" aria-label="Changes">
-      <div className="changes-head">
+    <aside className="pane" aria-label="Changes">
+      <div className="pane-head changes-head">
+        {tabs}
         <h2>
           <Changes {...agent.changes} />
         </h2>

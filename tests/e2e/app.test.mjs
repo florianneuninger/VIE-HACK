@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
-import { client, launchBrowser, misfits, picture, root, startServer, until } from "./helpers.mjs";
+import { claudeStandIn, client, launchBrowser, misfits, picture, root, startServer, until } from "./helpers.mjs";
 
 let browser;
 const problems = [];
@@ -22,7 +22,7 @@ async function open(options) {
   const page = await context.newPage();
   page.on("pageerror", (error) => problems.push(error.message));
   // Firefox also reports a font it stopped loading because the page was left. 2152398850 is its number for exactly that.
-  page.on("console", (message) => message.type() === "error" && !/status of 40[139]|download failed .*status=2152398850 /.test(message.text()) && problems.push(message.text()));
+  page.on("console", (message) => message.type() === "error" && !/status of 40[139]|download failed .*status=2152398850 /.test(message.text()) && problems.push(`${message.text()} ${message.location().url} on ${page.url()}`));
   return page;
 }
 /** Browsers complain when the server goes away under them. That is not what is tested here. */
@@ -212,6 +212,224 @@ test("a screenshot is pasted, dropped or picked, and goes along", async () => {
     await page.goto(`${server.url}/settings`);
     await page.locator(".settings").waitFor();
     assert.deepEqual(await give("drop", [shot("lost.png", 10, 10)]), [true, true]);
+  } finally {
+    await leave();
+    await server.stop();
+  }
+});
+
+test("a plan is read next to the conversation, commented on, changed by hand and approved", { timeout: 60_000 }, async () => {
+  const server = await startServer();
+  try {
+    const page = await open();
+    await page.goto(`${server.url}/enter?key=${server.key()}`);
+    await page.getByLabel("What should we call you?").fill("Ada");
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: /Just looking/ }).click();
+    await page.getByRole("heading", { name: "tide-clock" }).waitFor();
+    await page.goto(server.url);
+    await page.getByRole("combobox", { name: /^How freely it works/ }).click();
+    await page.getByRole("option", { name: /^Plan first/ }).click();
+    await page.getByLabel("What should get done?").fill("Show the time left until high tide");
+    await page.getByRole("button", { name: "Start", exact: true }).first().click();
+
+    // It waits for a yes, and has not touched anything.
+    const pane = page.getByRole("complementary", { name: "Plan" });
+    const step = (text) => pane.getByRole("listitem").filter({ hasText: text });
+    await step("Print it at the end of the line").waitFor();
+    assert.equal(await page.getByRole("complementary", { name: "Changes" }).count(), 0);
+
+    // Someone who only sees the home page knows what it is about.
+    await page.goto(server.url);
+    await page.getByRole("heading", { name: /has a plan\.$/ }).waitFor();
+    assert.equal(await page.locator(".ask-steps li").count(), 3);
+    await page.getByRole("link", { name: "Read the plan" }).click();
+
+    // Comments on single steps go out together, and stay when the page is loaded again.
+    const comment = async (text, words) => {
+      await step(text).hover();
+      await step(text).getByRole("button", { name: "Comment on this" }).click();
+      await page.getByRole("textbox", { name: "Comment" }).fill(words);
+      await page.getByRole("button", { name: "Comment", exact: true }).click();
+    };
+    await comment("Print it at the end", "Only in minutes");
+    await comment("Cover it with a test", "Two tests, please");
+    await page.reload();
+    await step("Print it at the end").getByText("Only in minutes").waitFor();
+    await step("Cover it").getByRole("button", { name: "Take back this comment" }).click();
+    await pane.getByRole("button", { name: "Send the comment" }).click();
+    await step("Also: Only in minutes").waitFor();
+
+    // What is typed into the message box while a plan waits is about the plan.
+    await page.getByPlaceholder("Approve the plan, or say what should be different").fill("Say it in English");
+    await page.keyboard.press("Enter");
+    await step("Also: Say it in English").waitFor();
+    // The older ones can still be read, with what was said about them.
+    await pane.getByRole("combobox", { name: /^Version/ }).click();
+    await page.getByRole("option", { name: "Version 1" }).click();
+    await pane.getByText("Sent back").waitFor();
+    await pane.getByText("Only in minutes").waitFor();
+    assert.equal(await pane.getByRole("button", { name: "Approve and start" }).count(), 0);
+    await pane.getByRole("combobox", { name: /^Version/ }).click();
+    await page.getByRole("option", { name: "Version 3" }).click();
+
+    // Changed by hand, looked at, and approved.
+    await pane.getByRole("button", { name: "Edit the plan" }).click();
+    const text = pane.getByRole("textbox", { name: "The plan" });
+    await text.fill(`${await text.inputValue()}\n\nAnd nothing else.`);
+    await pane.getByRole("button", { name: "Done" }).click();
+    await pane.getByText("With your changes.").waitFor();
+    await pane.getByText("And nothing else.").waitFor();
+    await pane.getByRole("button", { name: "Approve and start" }).click();
+    await page.getByText("Approved with changes").first().waitFor();
+    await page.getByRole("button", { name: /in 2 h 14 min/ }).click();
+    await page.getByRole("button", { name: "Allow", exact: true }).click();
+    await see(page, "Happy with it?");
+    // Now the changes matter most. The plan is one click away.
+    await page.getByRole("complementary", { name: "Changes" }).waitFor();
+    await page.getByRole("tab", { name: "Plan" }).click();
+    await pane.getByText("And nothing else.").waitFor();
+
+    // A phone has room for one of them. Whoever comes because of a plan sees the plan.
+    const phone = await open({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: !["firefox"].includes(process.env.CROWD_TEST_BROWSER ?? "") });
+    await phone.context().addCookies(await page.context().cookies());
+    await phone.goto(server.url);
+    await phone.getByRole("button", { name: "Commands" }).click();
+    await phone.getByRole("option", { name: /^\/plan/ }).click();
+    await phone.keyboard.type("Water the plants");
+    await phone.getByRole("button", { name: "Start", exact: true }).first().click();
+    await phone.getByRole("button", { name: "Read the plan" }).click();
+    await phone.getByRole("tab", { name: "Plan", selected: true }).waitFor();
+    await phone.getByRole("button", { name: "Ask for changes" }).click();
+    await phone.getByRole("textbox", { name: "What should be different?" }).fill("Only on Mondays");
+    await phone.getByRole("button", { name: "Send", exact: true }).click();
+    await phone.getByRole("button", { name: "Read the plan" }).click();
+    await phone.getByText("Also: Only on Mondays").waitFor();
+    await phone.getByRole("complementary", { name: "Plan" }).getByRole("button", { name: "Approve and start" }).click();
+    await phone.getByText("Happy with it?").waitFor();
+  } finally {
+    await leave();
+    await server.stop();
+  }
+});
+
+test("a slash shows what there is, and does it", { timeout: 60_000 }, async () => {
+  const stand = claudeStandIn();
+  const server = await startServer({ env: stand.env });
+  try {
+    const me = client(server.url);
+    await me.door("setup", { key: server.key(), name: "Ada", team: "Lab" });
+    const computer = await until(async () => (await me.state()).computers.find((item) => item.online && item.harnesses.some((one) => one.id === "claude" && one.available)), 30_000);
+    await me.do("addSample", { computerId: computer.id });
+    const page = await open();
+    const [name, value] = me.cookie().split("=");
+    await page.context().addCookies([{ name, value, url: server.url }]);
+    await page.goto(server.url);
+
+    // How hard it thinks has a place of its own, next to the model.
+    await page.getByRole("combobox", { name: "Effort: Default effort" }).click();
+    await page.getByRole("option", { name: "High effort", exact: true }).click();
+    const box = page.getByLabel("What should get done?");
+    const offered = () => page.getByRole("listbox", { name: "Commands" }).getByRole("option").allInnerTexts().then((all) => all.map((text) => text.split(/\s/)[0]));
+    await box.pressSequentially("/");
+    // What the program brings along comes a moment later.
+    await page.getByRole("option", { name: /^\/shipit <where>/ }).waitFor();
+    assert.deepEqual(await offered(), ["/plan", "/effort", "/model", "/permissions", "/shipit"]);
+    await box.pressSequentially("mo");
+    assert.deepEqual(await offered(), ["/model"]);
+    await page.keyboard.press("Tab");
+    await page.getByRole("listbox", { name: "Choices" }).waitFor();
+    await box.pressSequentially("bi");
+    await page.keyboard.press("Enter");
+    await page.getByRole("combobox", { name: "Model: Big" }).waitFor();
+    assert.equal(await box.inputValue(), "");
+    // Escape puts it away, and a path is no command.
+    await box.pressSequentially("/ef");
+    await page.keyboard.press("Escape");
+    assert.equal(await page.getByRole("listbox").count(), 0);
+    await box.fill("how");
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await see(page, "model big, effort high, mode default");
+    await page.getByText("Claude Code · Big · High effort").waitFor();
+
+    // In the conversation there are more of them. One without anything behind it goes at once.
+    const write = page.getByLabel(/^Message to/);
+    const said = async (text) => {
+      await write.pressSequentially(text);
+      await page.keyboard.press("Enter");
+    };
+    await said("/btw Why blue?");
+    const aside = page.getByRole("complementary", { name: "By the way" });
+    await aside.getByText("On the side: Why blue?").waitFor();
+    await aside.getByLabel("A question on the side").fill("And why not?");
+    await page.keyboard.press("Enter");
+    await aside.getByText("On the side: And why not?").waitFor();
+    await said("/context");
+    await page.getByRole("complementary", { name: "Context" }).getByText("1.2k of 200k tokens").waitFor();
+    await said("/effort low");
+    await page.getByRole("combobox", { name: "Effort: Low effort" }).waitFor();
+    await said("/effort extreme");
+    await see(page, "There is no level called extreme.");
+    assert.equal(await write.inputValue(), "/effort extreme");
+    await write.fill("");
+    await said("/rename Paint it");
+    await page.getByRole("heading", { level: 1, name: "Paint it" }).waitFor();
+    await said("/shipit Mars");
+    await see(page, "I heard: /shipit Mars");
+    await page.getByRole("complementary", { name: "Context" }).getByRole("button", { name: "Sum it up" }).click();
+    await see(page, "from 41k to 900 tokens");
+    await until(async () => (await me.state()).agents[0].state === "ready");
+    await said("/clear");
+    await see(page, "has forgotten everything above");
+    // Nothing the app did by itself was said to the agent.
+    assert.deepEqual(await page.locator(".said").allInnerTexts(), ["how", "/shipit Mars", "/compact"]);
+
+    // The button works with what is written already, and keeps it.
+    await write.fill("the fence too");
+    await page.getByRole("button", { name: "Commands" }).click();
+    await page.getByRole("option", { name: /^\/plan/ }).click();
+    assert.equal(await write.inputValue(), "/plan the fence too");
+    await page.keyboard.press("Enter");
+    await page.getByRole("complementary", { name: "Plan" }).getByRole("heading", { name: "the fence too" }).waitFor();
+  } finally {
+    await leave();
+    await server.stop();
+    stand.remove();
+  }
+});
+
+test("a new task can wait for others from the start", async () => {
+  const server = await startServer();
+  try {
+    const me = client(server.url);
+    await me.door("setup", { key: server.key(), name: "Ada", team: "Lab" });
+    const computer = await until(async () => (await me.state()).computers.find((item) => item.online && item.harnesses.length > 0));
+    await me.do("addSample", { computerId: computer.id });
+    const page = await open();
+    const [name, value] = me.cookie().split("=");
+    await page.context().addCookies([{ name, value, url: server.url }]);
+    await page.goto(`${server.url}/p/tide-clock`);
+    await page.getByRole("button", { name: "Add tasks" }).click();
+    await page.getByRole("menuitem", { name: "Write a task" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Title").fill("Announce it");
+    const pick = async (task) => {
+      await dialog.getByRole("combobox").click();
+      await page.getByRole("option", { name: task }).click();
+      await page.getByRole("listbox").waitFor({ state: "detached" });
+    };
+    await pick(/^#1 /);
+    await pick(/^#2 /);
+    // What was picked is not offered again, and can be taken out.
+    await dialog.getByRole("combobox").click();
+    await page.getByRole("option", { name: /^#3 / }).waitFor();
+    assert.equal(await page.getByRole("option", { name: /^#[12] / }).count(), 0);
+    await page.keyboard.press("Escape");
+    await dialog.getByRole("button", { name: /^Do not wait for/ }).first().click();
+    await dialog.getByRole("button", { name: "Add to the board" }).click();
+    await page.getByRole("button", { name: "Announce it" }).waitFor();
+    const { tasks } = await me.state();
+    assert.deepEqual(tasks.find((task) => task.title === "Announce it").needs, [tasks.find((task) => task.number === 2).id]);
   } finally {
     await leave();
     await server.stop();
@@ -474,6 +692,7 @@ test("handing over a team takes a second look, and withdrawn invitations leave t
     await page.getByRole("dialog").waitFor({ state: "detached" });
     assert.deepEqual(await roles(), { Ada: "admin", Ben: "owner" });
   } finally {
+    await leave();
     await server.stop();
   }
 });
@@ -663,6 +882,32 @@ test("a lost connection, double clicks and wandering off cost nobody their words
   }
 });
 
+test("an answer that breaks off on the way does not bring down the page", async () => {
+  const server = await startServer({ team: true });
+  try {
+    const me = client(server.url);
+    await me.door("setup", { key: server.key(), name: "Ada", team: "Lab", email: "ada@example.com", password: "a long password" });
+    await me.do("invite", { role: "viewer" });
+    // In WebKit, Playwright does not see the requests of a page with a service worker.
+    const page = await open({ serviceWorkers: "block" });
+    const [name, value] = me.cookie().split("=");
+    await page.context().addCookies([{ name, value, url: server.url }]);
+    await page.route("**/api/do/invites", (route) => route.fulfill({ status: 200, contentType: "application/json", body: '{"invites":[{"id":"in' }));
+    const answered = page.waitForEvent("requestfinished", (request) => request.url().endsWith("/api/do/invites"));
+    await page.goto(`${server.url}/settings/team`);
+    await answered;
+    // Long enough for the page to have read it.
+    await page.waitForTimeout(500);
+    assert.equal(await page.getByRole("button", { name: "Make a link" }).count(), 1);
+    await page.unroute("**/api/do/invites");
+    await page.reload();
+    await see(page, "Open invitation for a viewer");
+  } finally {
+    await leave();
+    await server.stop();
+  }
+});
+
 test("signing in on a phone: nothing hides behind the keyboard", { timeout: 60_000 }, async () => {
   const server = await startServer({ team: true });
   try {
@@ -846,7 +1091,8 @@ test("what an agent says while its conversation is still loading is not lost", {
     const task = tasks.find((item) => item.title === "Show the time left until high tide");
     const { agentId } = await me.do("start", { projectId, computerId: computer.id, harness: "practice", leash: "normal", taskId: task.id, text: task.title });
     await page.locator(`a[href="/a/${agentId}"]`).first().click();
-    await page.getByRole("button", { name: /in 2 h 14 min/ }).waitFor();
+    // The first page has the same button.
+    await page.locator(".agent-scroll").getByRole("button", { name: /in 2 h 14 min/ }).waitFor();
     const { items } = await me.do("conversation", { agentId });
     const said = items.filter((item) => item.kind === "agent").map((item) => item.text);
     assert.ok(said.length > 0);
@@ -1069,12 +1315,13 @@ test("long names and narrow windows: everything stays in its place", { timeout: 
     const { id: projectId } = await me.do("addSample", { computerId: computer.id });
     const long = "Reconsider the Donaudampfschifffahrtsgesellschaftskapitänsmützenverordnung in src/components/BreadcrumbNavigationItemRendererFactory.tsx";
     await me.do("addTask", { projectId, title: long, notes: `${long}\n\nhttps://example.com/${"path/".repeat(30)}` });
-    const start = async (text) => (await me.do("start", { projectId, computerId: computer.id, harness: "practice", leash: "off", text })).agentId;
+    const start = async (text, more = {}) => (await me.do("start", { projectId, computerId: computer.id, harness: "practice", leash: "off", text, ...more })).agentId;
     const asking = await start("Show the time left until high tide");
     const ready = await start(long);
+    const planned = await start(long, { planning: true });
     // As many as it takes to fill the row above the box.
     for (let i = 0; i < 9; i++) await start(`Small thing ${i}`);
-    await until(async () => (await me.state()).agents.every((agent) => agent.state === (agent.id === asking ? "asking" : "ready")));
+    await until(async () => (await me.state()).agents.every((agent) => agent.state === ([asking, planned].includes(agent.id) ? "asking" : "ready")));
     const db = new DatabaseSync(join(server.home, "crowd.db"));
     db.exec("pragma busy_timeout = 5000");
     const at = new Date().toISOString();
@@ -1098,7 +1345,7 @@ test("long names and narrow windows: everything stays in its place", { timeout: 
     const [name, value] = me.cookie().split("=");
     await page.context().addCookies([{ name, value, url: server.url }]);
     const { slug } = (await me.state()).projects[0];
-    const places = ["/", `/p/${slug}`, `/a/${asking}`, `/a/${ready}`, ...["you", "team", "computers", "agents", "github"].map((section) => `/settings/${section}`)];
+    const places = ["/", `/p/${slug}`, `/a/${asking}`, `/a/${ready}`, `/a/${planned}`, ...["you", "team", "computers", "agents", "github"].map((section) => `/settings/${section}`)];
     const found = [];
     for (const width of [1280, 1024, 860, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 800 });
@@ -1144,7 +1391,7 @@ test("long names and narrow windows: everything stays in its place", { timeout: 
 
     await page.setViewportSize({ width: 390, height: 800 });
     await page.goto(server.url);
-    await page.locator(".crowd-more:visible").getByText("+7").waitFor();
+    await page.locator(".crowd-more:visible").getByText("+8").waitFor();
     assert.equal(await page.locator(".crowd-one:visible").count(), 4);
   } finally {
     await leave();

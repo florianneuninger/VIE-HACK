@@ -2,7 +2,9 @@
  * Stands in for Claude Code, which needs a login. Speaks as much of its language as one simple turn takes,
  * and forgets every conversation as soon as it ends, the way the real one does after some weeks.
  * "background command" and "background helper" play back what version 2.1.356 does when it leaves something running.
+ * The same goes for planning, questions on the side, and for summing up, after which it repeats what it kept.
  */
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
@@ -19,12 +21,63 @@ const write = (event) => console.log(JSON.stringify(event));
 const old = args.includes("--resume") ? args[args.indexOf("--resume") + 1] : null;
 const session = `new-${process.pid}`;
 const init = () => write({ type: "system", subtype: "init", session_id: session });
-const speak = (text) => write({ type: "assistant", session_id: session, parent_tool_use_id: null, message: { id: `m-${Date.now()}`, content: [{ type: "text", text }] } });
+const speak = (text) => {
+  last = { type: "assistant", uuid: randomUUID(), session_id: session, parent_tool_use_id: null, message: { id: `m-${Date.now()}`, content: [{ type: "text", text }] } };
+  write(last);
+};
 const result = () => write({ type: "result", subtype: "success", is_error: false, session_id: session, result: "" });
 const running = (...types) => write({ type: "system", subtype: "background_tasks_changed", session_id: session, tasks: types.map((task_type, index) => ({ task_id: `t${index}`, task_type })) });
 const asks = (id, command) => write({ type: "control_request", request_id: id, request: { subtype: "can_use_tool", tool_name: "Bash", input: { command } } });
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 const answers = new Map();
+const after = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : null);
+let model = after("--model") ?? "default";
+let effort = after("--effort");
+let mode = after("--permission-mode") ?? "default";
+let last = null;
+const MODELS = [
+  { value: "default", displayName: "Default (recommended)", supportedEffortLevels: ["low", "high", "xhigh"] },
+  { value: "big", displayName: "Big", supportedEffortLevels: ["low", "high", "xhigh"] },
+  { value: "small", displayName: "Small", supportedEffortLevels: null },
+];
+const COMMANDS = [
+  { name: "shipit", description: "Ships it\nIn two lines", argumentHint: "<where>" },
+  { name: "compact", description: "Its own words for this", argumentHint: "" },
+  { name: "__hidden", description: "Not for people", argumentHint: "" },
+];
+/** Asks before using a tool, and waits. */
+let asked = 0;
+const mayUse = (tool_name, input) => {
+  const id = `use-${++asked}`;
+  const answer = new Promise((done) => answers.set(id, done));
+  write({ type: "control_request", request_id: id, request: { subtype: "can_use_tool", tool_name, input } });
+  return answer;
+};
+const into = (next) => write({ type: "system", subtype: "status", status: null, permissionMode: (mode = next), session_id: session });
+
+async function planFirst(wish) {
+  const write = await mayUse("Write", { file_path: "shed.txt", content: "x" });
+  for (let plan = `# ${wish}\n\n1. ${wish}\n2. Look at it (writing: ${write.behavior})`; ; ) {
+    const answer = await mayUse("ExitPlanMode", { plan, planFilePath: "/nowhere.md" });
+    if (answer.behavior === "allow") {
+      into("default");
+      return speak(`I follow: ${answer.updatedInput.plan}`);
+    }
+    plan = `# Again\n\n1. ${answer.message}`;
+  }
+}
+
+function control({ subtype, ...request }) {
+  if (subtype === "initialize") return { models: MODELS, commands: COMMANDS };
+  if (subtype === "set_model") model = request.model;
+  if (subtype === "apply_flag_settings") effort = request.settings.effortLevel;
+  if (subtype === "set_permission_mode") into(request.mode);
+  if (subtype === "side_question") return { response: `On the side: ${request.question}`, synthetic: false };
+  if (subtype === "get_context_usage") return { totalTokens: 1200, maxTokens: 200000, categories: [{ name: "Messages", tokens: 1000, kind: "used" }, { name: "Skills", tokens: 200, kind: "used" }, { name: "Free space", tokens: 198800, kind: "free" }] };
+  if (subtype === "get_usage") return { rate_limits: { five_hour: { utilization: 12, resets_at: "2030-01-01T00:00:00Z" }, seven_day: null } };
+  if (subtype === "mcp_status") return { mcpServers: [{ name: "plugin:tools:notes", status: "needs-auth" }] };
+  return {};
+}
 
 async function act(content) {
   init();
@@ -63,6 +116,24 @@ async function act(content) {
     speak("The helper is back.");
     return result();
   }
+  if (text === "/compact") {
+    write({ type: "system", subtype: "status", status: "compacting", session_id: session });
+    write({ type: "system", subtype: "compact_boundary", session_id: session, compact_metadata: { pre_tokens: 41200, post_tokens: 900 } });
+    if (last) write({ ...last, message: { ...last.message, id: "m-again" } });
+    return result();
+  }
+  if (/think first/.test(text)) {
+    await mayUse("EnterPlanMode", {});
+    into("plan");
+  }
+  if (mode === "plan") {
+    await planFirst(text);
+    return result();
+  }
+  if (text === "how") {
+    speak(`model ${model}, effort ${effort}, mode ${mode}`);
+    return result();
+  }
   if (/take your time/i.test(text)) await wait(2000);
   speak(`I heard: ${text}`);
   result();
@@ -72,7 +143,7 @@ for await (const line of createInterface({ input: process.stdin })) {
   const event = JSON.parse(line);
   if (event.type === "control_request" && event.request.subtype === "interrupt") result();
   else if (event.type === "control_request") {
-    write({ type: "control_response", response: { subtype: "success", request_id: event.request_id, response: { models: [{ value: "default", displayName: "Default" }] } } });
+    write({ type: "control_response", response: { subtype: "success", request_id: event.request_id, response: control(event.request) } });
   } else if (event.type === "user" && old) {
     write({ type: "result", subtype: "error_during_execution", is_error: true, session_id: "made-up", errors: [`No conversation found with session ID: ${old}`] });
     process.exit(1);

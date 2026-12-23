@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { connect } from "node:net";
+import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 import { client, makeRepo, root, startServer, until } from "./helpers.mjs";
 
@@ -238,6 +239,16 @@ test("agents use the board through their own tools", async () => {
   ]) await assert.rejects(tool(name, input), says, name);
   await tool("ask_person", { question: "Blue or green?", options: ["Blue", "Green"] });
   assert.equal((await agent(agentId)).ask.title, "Blue or green?");
+  // This program cannot plan, but the rule is the same for all of them.
+  await assert.rejects(owner.do("tune", { agentId, planning: true }), /cannot show a plan first/);
+  const planning = (yes) => {
+    const database = new DatabaseSync(join(server.home, "crowd.db"));
+    database.prepare("update agents set planning = ? where id = ?").run(yes, agentId);
+    database.close();
+  };
+  planning(1);
+  await assert.rejects(tool("start_helper", { task: "Write a readme" }), /You are planning/);
+  planning(0);
   const { started } = await tool("start_helper", { task: "Write a readme", harness: "practice" });
   await until(async () => (await owner.state()).agents.some((item) => item.name === started && item.parentId === agentId && item.state === "ready"));
   await owner.do("discard", { agentId });

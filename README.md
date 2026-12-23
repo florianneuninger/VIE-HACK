@@ -9,6 +9,8 @@ One place for all your coding agents, alone or as a team. Say what should get do
 
 - **Your turn, in one list.** Questions, permissions and finished work come to you. Answer from the desktop, the browser or your phone.
 - **Show it.** Paste a screenshot, drop a log or take a photo with your phone. The agent sees the picture and gets the file. Tasks can have them too.
+- **Plan first.** The agent shows you a plan before it touches anything. Comment on single steps, change it yourself, or approve it. Then it starts.
+- **Everything your agent can do.** Type `/` for its commands and your own, with suggestions. Choose the model and how hard it thinks, any time. Ask something on the side with `/btw` while it works, and see with `/context` how much room is left.
 - **Agents that stay out of each other's way.** Everyone gets a branch and a folder of their own. When two change the same file, you decide who keeps it.
 - **Try it before you merge.** One press starts the project from the agent's copy and gives you the link. If it crashes, the agent gets the error.
 - **Read the change, then merge.** Code line by line, pictures before and after. Press a line number to say what should be different there; your comments go to the agent together. Undo single files, merge into main or open a pull request.
@@ -18,6 +20,11 @@ One place for all your coding agents, alone or as a team. Say what should get do
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/agent-dark.png">
   <img src="docs/agent.png" alt="An agent: the conversation on the left, its changes on the right">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/plan-dark.png">
+  <img src="docs/plan.png" alt="A plan next to the conversation, with a comment on one step, and the buttons to send it or to approve">
 </picture>
 
 Kurz auf Deutsch: [weiter unten](#deutsch).
@@ -80,7 +87,20 @@ Conversations with an agent are private until you share them. The board shows wh
 | Antigravity, Grok Build, OpenCode, Gemini CLI, Cursor, GitHub Copilot | `agy`, `grok`, `opencode`, `gemini`, `cursor-agent`, `copilot` | [Agent Client Protocol](https://agentclientprotocol.com) |
 | Anything else | your command | **Settings → Agents → Another agent** |
 
-What is installed is found by itself. How much an agent may do on its own is up to you, each time: **Ask me first**, **Edit freely** in its own copy, or **Don't ask**.
+What is installed is found by itself. How much an agent may do on its own is up to you, each time: **Plan first**, **Ask me first**, **Edit freely** in its own copy, or **Don't ask**.
+
+What you can type after a slash:
+
+| Command | Does |
+|---|---|
+| `/plan` | shows a plan first and waits for your OK |
+| `/btw` | answers a question on the side, also while it works. Claude Code and Codex |
+| `/effort`, `/model`, `/permissions` | how hard it thinks, with what, and how freely it works |
+| `/context`, `/usage`, `/mcp` | how full its memory is, how much of your subscription is used, and its tool servers. Claude Code and Codex |
+| `/compact`, `/clear` | sums up the conversation, or starts afresh and keeps the changes |
+| `/diff`, `/rename`, `/stop` | shows the changes, renames the task, stops the agent |
+
+Below those come the commands and skills of the program itself, from your own folders and from the project, such as `/review` or `/init`. What only makes sense in a terminal, like changing its colours, is left out.
 
 Claude Code and Codex were tested with real accounts. The others were tested against a stand-in built on the official library of their protocol, not yet with the real programs.
 
@@ -140,6 +160,7 @@ How it is built is in [SPEC.md](SPEC.md), in German. The short version: one Next
 
 Ein Ort für alle Coding Agents, allein oder im Team. Man sagt, was zu tun ist, und ein Agent macht es in seiner eigenen Kopie des Codes. Man sieht, wer arbeitet, wer eine Antwort braucht und was sich geändert hat.
 
+- **Erst planen:** Auf Wunsch zeigt der Agent zuerst einen Plan. Man kommentiert einzelne Schritte, ändert ihn oder gibt ihn frei. Mit `/` stehen alle Befehle bereit, auch die eigenen.
 - **Ausprobieren:** `npm install`, dann `npm start`. Der Browser öffnet sich von selbst. **Just looking** legt ein Beispielprojekt an, ganz ohne KI und Login.
 - **Als App:** `npm run desktop`, oder unter macOS fest installieren mit `npm run desktop:pack -- --install`.
 - **Für ein Team:** `CROWD_DOMAIN=crowd.example.com` in `.env` schreiben, dann `docker compose up -d`. Den Link zum Einrichten zeigt `docker compose logs crowd`.

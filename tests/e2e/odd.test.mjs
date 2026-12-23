@@ -59,7 +59,7 @@ test("no action fails on odd input", { timeout: 240_000 }, async () => {
     addTask: { projectId: project, title: "A task", notes: "Notes", needs: [taskId] },
     updateTask: { id: taskId, title: "Another", notes: "More", state: "todo", needs: [] },
     removeTask: { id: "tsk_x" },
-    start: { projectId: project, computerId: computer.id, harness: "practice", leash: "off", text: "Hello" },
+    start: { projectId: project, computerId: computer.id, harness: "practice", model: null, effort: null, leash: "off", planning: false, text: "Hello" },
     conversation: { agentId, before: items[0].id },
     say: { agentId, text: "Hello", interrupt: false },
     sendNow: { agentId },
@@ -68,9 +68,14 @@ test("no action fails on odd input", { timeout: 240_000 }, async () => {
     stopTrial: { agentId },
     fixTrial: { agentId },
     unqueue: { agentId, itemId: items[0].id },
-    answer: { agentId, askId: "ask", answer: { option: "yes", note: "x", answers: { a: ["b"] } } },
+    answer: { agentId, askId: "ask", answer: { option: "yes", note: "x", plan: "y", answers: { a: ["b"] } } },
     stop: { agentId },
     setLeash: { agentId, leash: "normal" },
+    tune: { agentId, model: null, effort: null, planning: false },
+    aside: { agentId, question: "Why?" },
+    gauge: { agentId },
+    commands: { agentId, projectId: project, computerId: computer.id, harness: "practice" },
+    clear: { agentId },
     setOpen: { agentId, open: true },
     takeOver: { agentId },
     seen: { agentId },
@@ -102,7 +107,7 @@ test("no action fails on odd input", { timeout: 240_000 }, async () => {
     const values = name === "start" || name === "addSample" ? ODD.filter((_, at) => at % 4 === 0) : ODD;
     for (const value of [...values, undefined]) await call(name, value);
     for (const key of Object.keys(input)) for (const value of values) await call(name, { ...input, [key]: value });
-    if (name === "answer") for (const key of ["option", "note", "answers"]) for (const value of ODD) await call(name, { ...input, answer: { ...input.answer, [key]: value } });
+    if (name === "answer") for (const key of ["option", "note", "plan", "answers"]) for (const value of ODD) await call(name, { ...input, answer: { ...input.answer, [key]: value } });
   }
   assert.ok(calls > 1500, `${calls} calls`);
   assert.deepEqual([...broken], []);

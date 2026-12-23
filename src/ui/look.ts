@@ -1,4 +1,5 @@
 /** Turns board data into the words and groups people see. No React in here. */
+import { effortLabel } from "../shared/commands.ts";
 import type { Agent, Computer, Harness, Overlap, Person, Project, Task } from "../shared/types.ts";
 
 export type Mood = "working" | "asking" | "ready" | "failed" | "sleeping" | "done";
@@ -87,7 +88,10 @@ export function headline(agents: Agent[], clashes: Clash[], otherwise = "What sh
   const ready = agents.filter((agent) => agent.state === "ready" && isYourTurn(agent));
   const busy = agents.filter((agent) => agent.state === "working" || agent.state === "starting");
   const names = (rows: Agent[]) => (rows.length > 3 ? count(rows.length, "agent") : listOf(rows.map((row) => row.name)));
-  if (asking.length > 0) return asking.length === 1 ? `${names(asking)} has a question.` : `${names(asking)} have questions.`;
+  if (asking.length > 0) {
+    const plans = asking.every((agent) => agent.ask?.kind === "plan");
+    return asking.length === 1 ? `${names(asking)} has a ${plans ? "plan" : "question"}.` : `${names(asking)} have ${plans ? "plans" : "questions"}.`;
+  }
   if (clashes.length > 0) return clashes.length === 1 && clashes[0]!.paths.length === 1 ? "Two agents want the same file." : "Some agents want the same files.";
   if (failed.length > 0) return `${names(failed)} ran into a problem.`;
   if (ready.length > 0) return `${names(ready)} ${ready.length === 1 ? "is" : "are"} ready for a look.`;
@@ -130,8 +134,10 @@ export function harnessLabel(agent: Agent, computers: Record<string, Computer>):
   // Its computer may have left. The others know the name of the same program.
   const harness = [computers[agent.computerId], ...Object.values(computers)].flatMap((computer) => computer?.harnesses ?? []).find((item) => item.id === agent.harness);
   const model = agent.model ? (harness?.models.find((item) => item.id === agent.model)?.label ?? agent.model) : null;
-  return [harness?.label ?? agent.harness, model].filter(Boolean).join(" · ");
+  return [harness?.label ?? agent.harness, model, agent.effort && `${effortLabel(agent.effort)} effort`].filter(Boolean).join(" · ");
 }
+
+export const harnessOf = (agent: Agent, computers: Record<string, Computer>): Harness | undefined => computers[agent.computerId]?.harnesses.find((item) => item.id === agent.harness);
 
 export const initials = (name: string): string =>
   name

@@ -1,12 +1,11 @@
 /** Agents that speak the Agent Client Protocol, with the real board tools behind them. */
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
-import { client, makeRepo, picture, root, startServer, until } from "./helpers.mjs";
+import { claudeStandIn, client, makeRepo, picture, root, startServer, until } from "./helpers.mjs";
 
 let server;
 let me;
@@ -335,10 +334,7 @@ test("example projects do not share a folder, and a removed one takes everybody 
 
 /** A server whose Claude Code is the stand-in. */
 async function withClaude(work) {
-  const home = mkdtempSync(join(tmpdir(), "crowd-claude-"));
-  symlinkSync(process.execPath, join(home, "node"));
-  writeFileSync(join(home, "claude"), `#!/bin/sh\nexec "${process.execPath}" "${join(root, "tests/e2e/fake-claude.mjs")}" "$@"\n`, { mode: 0o755 });
-  const env = { CROWD_ONLY_PRACTICE: "", HOME: home, PATH: `${home}:/usr/bin:/bin` };
+  const { env, remove } = claudeStandIn();
   let own = await startServer({ env });
   try {
     const ada = client(own.url);
@@ -360,7 +356,7 @@ async function withClaude(work) {
     });
   } finally {
     await own.stop();
-    rmSync(home, { recursive: true, force: true });
+    remove();
   }
 }
 
@@ -426,6 +422,123 @@ test("comments on the code reach the agent with their place and the lines they m
     await assert.rejects(me.do("say", { agentId, text: "", comments: [{ ...comments[0], ...bad }] }), JSON.stringify(bad).slice(0, 60));
   }
   await assert.rejects(me.do("say", { agentId, text: " ", comments: [] }));
+  await me.do("discard", { agentId });
+});
+
+/** Waits for a plan other than the one before. */
+const planOf = (row, agentId, before) =>
+  until(async () => {
+    const { ask } = await row(agentId);
+    return ask?.kind === "plan" && ask.id !== before?.id && ask;
+  });
+
+test("Claude Code plans first: sent back, changed by hand, approved", () =>
+  withClaude(async ({ ada, start, row, items, said }) => {
+    // Even one that may do anything does not touch a file before the plan is approved.
+    const agentId = await start("Paint the shed", { planning: true, leash: "off", effort: "high", model: "big" });
+    const first = await planOf(row, agentId);
+    assert.equal(first.detail, "# Paint the shed\n\n1. Paint the shed\n2. Look at it (writing: deny)");
+    assert.equal((await row(agentId)).state, "asking");
+    // Whoever writes instead of saying yes wants something else.
+    await ada.do("say", { agentId, text: "In blue" });
+    const second = await planOf(row, agentId, first);
+    assert.match(second.detail, /The person wants changes to the plan:\n\nIn blue/);
+    assert.equal((await row(agentId)).planning, true);
+    await assert.rejects(ada.do("answer", { agentId, askId: second.id, answer: { option: "maybe" } }));
+    await ada.do("answer", { agentId, askId: second.id, answer: { option: "yes", plan: "1. Paint it green" } });
+    await until(async () => (await row(agentId)).state === "ready");
+    assert.deepEqual(await said(agentId), ["I follow: 1. Paint it green"]);
+    assert.equal((await row(agentId)).planning, false);
+    assert.deepEqual((await items(agentId)).filter((item) => item.kind === "ask").map(({ answer }) => answer), [{ option: "no", note: "In blue" }, { option: "yes", plan: "1. Paint it green" }]);
+
+    // How hard it thinks, and with what, can change at any time.
+    const how = async () => {
+      const { length } = await said(agentId);
+      await ada.do("say", { agentId, text: "how" });
+      return until(async () => (await row(agentId)).state === "ready" && (await said(agentId))[length]);
+    };
+    assert.equal(await how(), "model big, effort high, mode default");
+    await ada.do("tune", { agentId, effort: "xhigh" });
+    assert.equal(await how(), "model big, effort xhigh, mode default");
+    // The small one has no levels, so the one that was set goes.
+    await ada.do("tune", { agentId, model: "small" });
+    assert.equal((await row(agentId)).effort, null);
+    assert.equal(await how(), "model small, effort null, mode default");
+    await assert.rejects(ada.do("tune", { agentId, effort: "low" }), /no levels/);
+    await assert.rejects(ada.do("tune", { agentId, model: "huge" }), /no model called huge/);
+    await ada.do("tune", { agentId, model: "default", effort: null });
+    await assert.rejects(ada.do("tune", { agentId, effort: "extreme" }), /low, high, xhigh/);
+    assert.deepEqual([(await row(agentId)).model, await how()], [null, "model default, effort null, mode default"]);
+
+    // Later on it can plan again, also when it was its own idea.
+    await ada.do("tune", { agentId, planning: true });
+    await ada.do("say", { agentId, text: "And the fence" });
+    const third = await planOf(row, agentId, second);
+    await ada.do("stop", { agentId });
+    await until(async () => (await row(agentId)).state === "stopped");
+    assert.equal((await row(agentId)).ask, null);
+    await ada.do("tune", { agentId, planning: false });
+    await ada.do("setLeash", { agentId, leash: "normal" });
+    await ada.do("say", { agentId, text: "think first" });
+    const own = await planOf(row, agentId, third);
+    assert.equal((await row(agentId)).planning, true);
+    await ada.do("answer", { agentId, askId: own.id, answer: { option: "yes" } });
+    await until(async () => (await row(agentId)).state === "ready" && !(await row(agentId)).planning);
+  }));
+
+test("a question on the side, how full it is, summing up and starting afresh", () =>
+  withClaude(async ({ ada, start, row, items, said }) => {
+    const agentId = await start("Take your time");
+    const ready = (times) => until(async () => (await said(agentId)).length === times && (await row(agentId)).state === "ready");
+    await until(async () => (await row(agentId)).state === "working" && (await ada.do("conversation", { agentId })).items.length > 0);
+    const asked = () => ada.do("aside", { agentId, question: "Why blue?" });
+    assert.deepEqual(await until(() => asked().catch(() => null)), { text: "On the side: Why blue?" });
+    // It worked on meanwhile, and nothing of this is in the conversation.
+    assert.equal((await row(agentId)).state, "working");
+    await assert.rejects(ada.do("clear", { agentId }), /still working/);
+    // A command goes out alone, and what was written around it stays in order.
+    for (const text of ["one", "two", "/shipit Mars", "three"]) await ada.do("say", { agentId, text });
+    await ready(4);
+    assert.deepEqual(await said(agentId), ["I heard: Take your time", "I heard: one\n\ntwo", "I heard: /shipit Mars", "I heard: three"]);
+    assert.ok(!JSON.stringify(await items(agentId)).includes("Why blue"));
+
+    assert.deepEqual(await ada.do("gauge", { agentId }), {
+      context: { used: 1200, max: 200000, parts: [{ label: "Messages", tokens: 1000 }, { label: "Skills", tokens: 200 }] },
+      limits: [{ label: "This session, 5 hours", percent: 12, resets: "2030-01-01T00:00:00Z" }],
+      servers: [{ name: "tools · notes", state: "login" }],
+    });
+    const { commands } = await ada.do("commands", { agentId });
+    assert.deepEqual(commands[0], { name: "shipit", about: "Ships it", hint: "<where>" });
+
+    await ada.do("say", { agentId, text: "/compact" });
+    await until(async () => (await items(agentId)).at(-1).text === "Summed up the conversation so far, from 41k to 900 tokens.");
+    await until(async () => (await row(agentId)).state === "ready");
+    // It says again what it kept. Nobody wants to read that twice.
+    assert.equal((await said(agentId)).length, 4);
+
+    await ada.do("clear", { agentId });
+    assert.equal((await items(agentId)).at(-1).fresh, true);
+    await assert.rejects(asked(), /nothing to look back on/);
+    await ada.do("say", { agentId, text: "And now?" });
+    await ready(5);
+    assert.equal((await said(agentId)).at(-1), "I heard: And now?");
+  }));
+
+test("agents that cannot plan by themselves are asked for one, and held to it", async () => {
+  const { agentId } = await start("write", { planning: true });
+  const first = await planOf(agent, agentId);
+  assert.match(first.detail, /You said: write/);
+  assert.equal((await items(agentId)).find((item) => item.step === "edit").status, "failed");
+  await me.do("answer", { agentId, askId: first.id, answer: { option: "no", note: "missing" } });
+  const second = await planOf(agent, agentId, first);
+  assert.match(second.detail, /You said: The person wants changes to the plan:\n\nmissing/);
+  await me.do("answer", { agentId, askId: second.id, answer: { option: "yes", plan: "Now write." } });
+  const done = await inState(agentId, "ready");
+  assert.deepEqual([done.changes.files, done.planning], [1, false]);
+  assert.deepEqual((await me.do("commands", { agentId })).commands, [{ name: "web", about: "Searches the web", hint: "query" }]);
+  await assert.rejects(me.do("aside", { agentId, question: "Why?" }), /cannot answer on the side/);
+  await assert.rejects(me.do("gauge", { agentId }), /does not say/);
+  await me.do("tune", { agentId, model: "big" });
   await me.do("discard", { agentId });
 });
 

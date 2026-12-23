@@ -377,8 +377,12 @@ export async function changesOf(person: PersonRow, agentId: string): Promise<{ f
 export async function pictureOf(agentId: string, path: string, before: boolean): Promise<{ id: string; name: string; type: string; data: Uint8Array }> {
   const row = agentRow(agentId);
   const none = new Oops("not_found", "There is no picture to show.", 404);
-  if (!row.folder || row.state === "done" || (!before && !one("select 1 from files where agent_id = ? and path = ? and changed = 1", row.id, path))) throw none;
-  const { data } = await ask(row.computer_id, "picture", { folder: row.folder, base: projectRow(row.project_id).default_branch, path, before }, 20_000);
+  if (!row.folder || row.state === "done") throw none;
+  const place = { folder: row.folder, base: projectRow(row.project_id).default_branch };
+  // Whoever looks at the changes may see a new picture a moment before the computer has reported it.
+  const changed = () => one("select 1 from files where agent_id = ? and path = ? and changed = 1", row.id, path) !== undefined;
+  if (!before && !changed() && !(await ask(row.computer_id, "changes", place, 20_000)).files.some((file) => file.path === path)) throw none;
+  const { data } = await ask(row.computer_id, "picture", { ...place, path, before }, 20_000);
   const bytes = Buffer.from(data ?? "", "base64");
   const type = pictureType(bytes);
   if (!type) throw none;

@@ -49,6 +49,7 @@ async function prompt({ params: { sessionId, prompt }, client }) {
   const say = (text) => update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
   const full = prompt.at(-1).text;
   const text = full.split("\n---\n").at(-1);
+  await update({ sessionUpdate: "available_commands_update", availableCommands: [{ name: "web", description: "Searches the web", input: { hint: "query" } }] });
   await update({ sessionUpdate: "plan", entries: [{ content: "Do it", priority: "medium", status: "in_progress" }] });
   if (text.includes("everything")) await say(full.slice(full.indexOf("\n---\n")));
   if (text.includes("board")) {

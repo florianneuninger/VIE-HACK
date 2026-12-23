@@ -34,8 +34,11 @@ export async function send<T>(path: string, body?: unknown): Promise<T> {
   } catch {
     throw unreachable();
   }
-  const result = (await response.json().catch(() => ({}))) as T & { error?: string; code?: string };
-  if (response.ok) return result;
+  const read = (await response.json().catch(() => null)) as (T & { error?: string; code?: string }) | null;
+  // An answer that broke off on the way says nothing. Taken for an empty one, it would bring down the page that reads it.
+  if (response.ok && read === null) throw unreachable();
+  if (response.ok) return read!;
+  const result = read ?? ({} as { error?: string; code?: string });
   // What stands in front of the server answers while it restarts.
   if (!result.code && response.status >= 502) throw unreachable();
   if (result.code === "signed_out") toDoor();

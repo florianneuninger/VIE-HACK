@@ -26,7 +26,20 @@ export interface Person {
 export interface ModelChoice {
   id: string;
   label: string;
+  /** How hard it can think, from little to much. Missing when there is no choice. */
+  efforts?: string[];
 }
+
+/** What not every agent program can do. */
+export type Ability =
+  /** Shows a plan first, and waits until someone approves it. */
+  | "plan"
+  /** Answers a question on the side, while it works. */
+  | "aside"
+  /** Says how full its memory is, and how much of a subscription is used. */
+  | "gauge"
+  /** Sums up a long conversation, to make room. */
+  | "compact";
 
 /** A coding agent program found on a computer: Claude Code, Codex, Antigravity… */
 export interface Harness {
@@ -39,6 +52,7 @@ export interface Harness {
   /** What to do when it is missing or signed out. A shell command when `hintIsCommand`. */
   hint: string | null;
   models: ModelChoice[];
+  can?: Ability[];
   custom?: boolean;
 }
 
@@ -128,12 +142,12 @@ export interface AskQuestion {
 
 export interface Ask {
   id: string;
-  kind: "permission" | "question";
+  kind: "permission" | "question" | "plan";
   /** "Run a command", "Edit a file", or the question itself. */
   title: string;
-  /** The command, path or patch in question. */
+  /** The command, path or patch in question. For `plan`: the plan, in markdown. */
   detail: string | null;
-  /** For `permission`. */
+  /** For `permission` and `plan`. */
   options: AskOption[];
   /** For `question`. */
   questions: AskQuestion[];
@@ -143,10 +157,12 @@ export interface Ask {
 }
 
 export interface Answer {
-  /** For `permission`: the chosen option. */
+  /** For `permission` and `plan`: the chosen option. */
   option?: string;
-  /** For `permission`, with a refusal: what to do instead. */
+  /** With a refusal: what to do instead. For `plan`: what should be different. */
   note?: string;
+  /** For `plan`, when someone changed it by hand before saying yes: how it reads now. */
+  plan?: string;
   /** For `question`: question id to the chosen labels or free text. */
   answers?: Record<string, string[]>;
 }
@@ -193,7 +209,11 @@ export interface Agent {
   parentId: string | null;
   harness: string;
   model: string | null;
+  /** How hard it thinks. Null: whatever is usual for the program. */
+  effort: string | null;
   leash: Leash;
+  /** It only looks around, and shows a plan before it changes anything. */
+  planning: boolean;
   state: AgentState;
   /** What it is doing this moment, in a few words. */
   doing: string | null;
@@ -311,6 +331,24 @@ export interface Item {
   /** plan */
   plan?: { text: string; status: "todo" | "doing" | "done" }[];
   tone?: "info" | "good" | "bad";
+  /** note: everything above is forgotten. */
+  fresh?: true;
+}
+
+/** Something to type after a slash. */
+export interface Command {
+  name: string;
+  about: string;
+  /** What goes behind it, like "<where>". */
+  hint?: string;
+}
+
+/** How much of what an agent can keep in mind is used, and of what the subscription allows. */
+export interface Gauge {
+  context: { used: number; max: number; parts: { label: string; tokens: number }[] } | null;
+  limits: { label: string; percent: number; resets: string | null }[];
+  /** Programs that give the agent more tools. */
+  servers: { name: string; state: "on" | "off" | "login" | "failed" }[];
 }
 
 export interface FileChange {

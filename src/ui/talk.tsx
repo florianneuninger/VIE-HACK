@@ -4,7 +4,7 @@ import { ArrowBendDownRight, Check, CheckCircle, Circle, CircleHalf, FileText, G
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Agent, Item, StepKind } from "../shared/types";
 import { act } from "./api";
-import { AskCard, AskDone } from "./ask";
+import { AskCard, AskDone, PlanCard } from "./ask";
 import { FileRow } from "./attach";
 import { Markdown } from "./markdown";
 import { Button, PathName, withCode } from "./parts";
@@ -21,7 +21,7 @@ const ICONS: Record<StepKind, ReactNode> = {
   other: <Wrench size={15} />,
 };
 
-export function Talk({ agent, items, canAnswer }: { agent: Agent; items: Item[]; canAnswer: boolean }) {
+export function Talk({ agent, items, canAnswer, onPlan }: { agent: Agent; items: Item[]; canAnswer: boolean; onPlan: (askId: string) => void }) {
   const people = useBoard((state) => state.people);
   const me = useBoard((state) => state.me);
   const blocks = blocksOf(items);
@@ -66,19 +66,22 @@ export function Talk({ agent, items, canAnswer }: { agent: Agent; items: Item[];
         }
         if (item.kind === "agent") return <Markdown key={item.id} text={item.text ?? ""} />;
         if (item.kind === "ask" && item.ask) {
-          if (agent.ask?.id === item.ask.id && canAnswer) {
+          const { ask } = item;
+          const read = ask.kind === "plan" ? () => onPlan(ask.id) : undefined;
+          if (agent.ask?.id === ask.id && canAnswer) {
             return (
               <div key={item.id} className="talk-ask">
-                <AskCard agent={agent} ask={item.ask} />
+                <AskCard agent={agent} ask={ask} onRead={read} />
               </div>
             );
           }
-          if (agent.ask?.id === item.ask.id) return <p key={item.id} className="quiet">{agent.name} waits for an answer: {item.ask.title}</p>;
-          return <AskDone key={item.id} ask={item.ask} answer={item.answer} by={item.answeredBy && item.answeredBy !== me.id ? nameOf(item.answeredBy) : null} />;
+          if (agent.ask?.id === ask.id && read) return <PlanCard key={item.id} agent={agent} ask={ask} onRead={read} />;
+          if (agent.ask?.id === ask.id) return <p key={item.id} className="quiet">{agent.name} waits for an answer: {ask.title}</p>;
+          return <AskDone key={item.id} ask={ask} onRead={read} answer={item.answer} by={item.answeredBy && item.answeredBy !== me.id ? nameOf(item.answeredBy) : null} />;
         }
         if (item.kind === "note") {
           return (
-            <div key={item.id} className="note" data-tone={item.tone}>
+            <div key={item.id} className={item.fresh ? "note note-fresh" : "note"} data-tone={item.tone}>
               {item.tone === "good" ? <Check size={15} weight="bold" /> : item.tone === "bad" ? <X size={15} weight="bold" /> : <ArrowBendDownRight size={15} />}
               <Markdown text={item.text ?? ""} />
             </div>
@@ -189,7 +192,7 @@ export function Plan({ items, live }: { items: Item[]; live: boolean }) {
   return (
     <details className="plan" open={done < plan.length}>
       <summary>
-        Plan <span className="quiet num">{done} of {plan.length}</span>
+        To do <span className="quiet num">{done} of {plan.length}</span>
       </summary>
       <ol ref={list} tabIndex={plan.length > 5 ? 0 : undefined}>
         {plan.map((entry, index) => (

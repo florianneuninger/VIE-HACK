@@ -1,10 +1,9 @@
 import { isAbsolute, relative } from "node:path";
-import type { Answer, Ask, Item, Leash } from "../../shared/types.ts";
+import type { Answer, Ask, Command, Gauge, Item, Leash } from "../../shared/types.ts";
 
-export interface Setup {
+export interface Setup extends Manner {
   name: string;
   folder: string;
-  model: string | null;
   leash: Leash;
   /** Continue this conversation, if the program still knows it. */
   session: string | null;
@@ -27,6 +26,8 @@ export interface Events {
   delta(itemId: string, text: string): void;
   /** Resolves with the answer, or null when the turn ended before anyone answered. */
   ask(ask: NewAsk): Promise<Answer | null>;
+  /** It began to plan by itself, or stopped planning. */
+  planning(on: boolean): void;
   /** Files may have changed. */
   touched(): void;
   /** The agent that has this file to itself, if it is not this one. */
@@ -48,9 +49,17 @@ export interface LocalFile {
 
 export type Outcome = { outcome: "ready" | "stopped" } | { outcome: "failed"; error: string };
 
+/** How someone wants the next turn. May have changed since the last one. */
+export interface Manner {
+  model: string | null;
+  effort: string | null;
+  /** Look around, show a plan, and change nothing before someone says yes. */
+  planning: boolean;
+}
+
 export interface Driver {
   /** Runs one turn. Never throws. The text already says where `files` are. `earlier` is what was said before, for when the program does not remember it. */
-  send(text: string, earlier: string, files: LocalFile[]): Promise<Outcome>;
+  send(text: string, earlier: string, files: LocalFile[], manner: Manner): Promise<Outcome>;
   interrupt(): void;
   leash(leash: Leash): void;
   close(): void;
@@ -58,6 +67,35 @@ export interface Driver {
   gone?(): boolean;
   /** Something it started is still running, although its turn is over. */
   leftover?(): boolean;
+  /** What it lets people type after a slash. */
+  commands?(): Command[];
+  /** Answers a question without a trace in the conversation, also in the middle of a turn. */
+  aside?(question: string): Promise<string>;
+  gauge?(): Promise<Gauge>;
+}
+
+/** A plan that waits for someone's yes. */
+export const planAsk = (plan: string): NewAsk => ({ kind: "plan", title: "Has a plan", detail: plan.trim(), options: [APPROVE, REVISE], questions: [] });
+
+export const revise = (note: string | undefined): string =>
+  `${note?.trim() ? `The person wants changes to the plan:\n\n${note.trim()}` : "The person is not happy with the plan yet."}\n\nWork that in, and show the whole plan again.`;
+
+/**
+ * For programs that simply end their turn with a plan. Shows it, and goes on with what the person says.
+ * `turn` runs one turn, and says what the plan is if there is one now.
+ */
+export async function withPlan(events: Events, first: string, turn: (text: string, planning: boolean) => Promise<{ outcome: Outcome; plan: string | null }>): Promise<Outcome> {
+  for (let text = first; ; ) {
+    const { outcome, plan } = await turn(text, true);
+    if (outcome.outcome !== "ready" || !plan?.trim()) return outcome;
+    const given = await events.ask(planAsk(plan));
+    if (!given) return { outcome: "stopped" };
+    if (given.option === APPROVE.id) {
+      const changed = given.plan?.trim() && given.plan.trim() !== plan.trim() ? `\n\nThe person changed it. This is how it reads now:\n\n${given.plan.trim()}` : "";
+      return (await turn(`The plan is approved. Carry it out now.${changed}`, false)).outcome;
+    }
+    text = revise(given.note);
+  }
 }
 
 /** Its first start failed, or its program cleaned up: the agent still has to know what this is about. */
@@ -87,6 +125,8 @@ export const firstLine = (text: string, max = 120) => {
 export const heldBy = (path: string, holder: string) =>
   `${path} is reserved for ${holder}, another agent on this project. Leave the file alone. Work around it, or use the board tool message_agent to ask ${holder}.`;
 
+const APPROVE = { id: "yes", label: "Approve and start", tone: "yes" as const };
+const REVISE = { id: "no", label: "Ask for changes", tone: "no" as const };
 export const ALLOW = { id: "yes", label: "Allow", tone: "yes" as const };
 export const ALWAYS = { id: "always", label: "Always allow", help: "Not asked again in this conversation." };
 export const REFUSE = { id: "no", label: "Don't", tone: "no" as const };

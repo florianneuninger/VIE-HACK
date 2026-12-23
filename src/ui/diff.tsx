@@ -124,7 +124,7 @@ export function FileDiff({ file, agent, canRevert, startOpen, split, lockedFor, 
   );
 }
 
-function Note({ comment, onTakeBack }: { comment: DraftComment; onTakeBack: (id: string) => void }) {
+export function Note({ comment, onTakeBack }: { comment: { id: string; text: string }; onTakeBack: (id: string) => void }) {
   return (
     <div className="note-card">
       <p>{withCode(comment.text)}</p>
@@ -135,7 +135,7 @@ function Note({ comment, onTakeBack }: { comment: DraftComment; onTakeBack: (id:
   );
 }
 
-function NoteEditor({ onAdd, onCancel }: { onAdd: (text: string) => void; onCancel: () => void }) {
+export function NoteEditor({ onAdd, onCancel }: { onAdd: (text: string) => void; onCancel: () => void }) {
   const [text, setText] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => box.current?.focus({ preventScroll: true }), []);
@@ -180,7 +180,8 @@ function PictureChange({ file, agent }: { file: FileChange; agent: Agent }) {
     ...(file.status === "added" ? [] : [{ label: "Before", src: at(file.was ?? file.path, true) }]),
     ...(file.status === "deleted" ? [] : [{ label: "Now", src: at(file.path, false) }]),
   ];
-  const shown = sides.filter((side) => !broken.includes(side.label));
+  // By address, so that it gets another chance once the agent is further on.
+  const shown = sides.filter((side) => !broken.includes(side.src));
   if (shown.length === 0) {
     return <p className="quiet file-none">{agent.state === "done" ? "A picture. It is in the project now." : agent.away ? "A picture. It can be seen again when the agent's computer is back." : "A picture that cannot be shown here."}</p>;
   }
@@ -189,7 +190,7 @@ function PictureChange({ file, agent }: { file: FileChange; agent: Agent }) {
       {shown.map(({ label, src }) => (
         <figure key={label}>
           {/* eslint-disable-next-line @next/next/no-img-element -- comes from the agent's computer, and changes any time */}
-          <img src={src} alt={`${file.path}, ${label.toLowerCase()}`} onError={() => setBroken((now) => [...now, label])} />
+          <img src={src} alt={`${file.path}, ${label.toLowerCase()}`} onError={() => setBroken((now) => [...now, src])} />
           {sides.length > 1 && <figcaption className="quiet">{label}</figcaption>}
         </figure>
       ))}

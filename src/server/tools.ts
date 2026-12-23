@@ -189,6 +189,8 @@ function message(agent: AgentRow, input: ToolInput<"message_agent">) {
 }
 
 function helper(agent: AgentRow, input: ToolInput<"start_helper">) {
+  // A helper would change files that nobody has said yes to.
+  if (agent.planning === 1) throw new Oops("planning", "You are planning. Put helpers into your plan, and start them once the person has approved it.");
   let depth = 0;
   for (let row: AgentRow | undefined = agent; row?.parent_id; depth += 1) row = one<AgentRow>("select * from agents where id = ?", row.parent_id);
   if (depth >= 2) throw new Oops("too_deep", "Helpers of helpers cannot start more helpers. Do it yourself.");
@@ -204,6 +206,7 @@ function helper(agent: AgentRow, input: ToolInput<"start_helper">) {
     title: input.title,
     harness: wanted?.id ?? agent.harness,
     model: wanted && wanted.id !== agent.harness ? null : agent.model,
+    effort: wanted && wanted.id !== agent.harness ? null : agent.effort,
     leash: agent.leash,
     open: agent.open === 1,
     parentId: agent.id,

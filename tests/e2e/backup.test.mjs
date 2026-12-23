@@ -152,7 +152,7 @@ test("bringing a backup back never costs anybody anything", { timeout: 60_000 },
 });
 
 /** Takes back what each version added to the one before. A new version needs a new line here. */
-const UNDO = ["drop table results; alter table computers drop column git", "alter table computers drop column removed_at", "drop table chores; alter table projects drop column root", "drop table attachments", "alter table projects drop column run"];
+const UNDO = ["drop table results; alter table computers drop column git", "alter table computers drop column removed_at", "drop table chores; alter table projects drop column root", "drop table attachments", "alter table projects drop column run", "alter table agents drop column effort; alter table agents drop column planning"];
 
 test("a database from any earlier version is brought up to date, with a copy of how it was", { timeout: 120_000 }, async () => {
   let server = await startServer();

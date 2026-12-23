@@ -5,9 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { waysToStart } from "../src/runner/trial.ts";
 import { addressIn } from "../src/shared/address.ts";
-import { commentsText, quote } from "../src/shared/comments.ts";
+import { commandIn, commandsFor, effortsOf, find, meantBy, valuesOf } from "../src/shared/commands.ts";
+import { commentsText, gist, planNotes, quote } from "../src/shared/comments.ts";
 import { colourOf, NAMES, pickName, slugify, titleFrom } from "../src/shared/names.ts";
-import type { Agent, Item, Task } from "../src/shared/types.ts";
+import type { Agent, Harness, Item, Task } from "../src/shared/types.ts";
 import { ago, clashesOf, columnOf, headline, isYourTurn, listOf, moodOf, saying, waitsFor } from "../src/ui/look.ts";
 import { layOut } from "../src/ui/layout.ts";
 import { blocksOf, summary } from "../src/ui/story.ts";
@@ -51,6 +52,48 @@ test("a comment says which lines it means, and what stands there", () => {
     commentsText([{ path: "tide.js", where: "lines 4 to 5", code: "zwei\ndrei", text: "In English, please" }, { path: "a.js", where: "", code: "", text: "Not needed" }]),
     "Comments on your changes:\n\ntide.js, lines 4 to 5:\n> zwei\n> drei\nIn English, please\n\na.js:\nNot needed",
   );
+});
+
+test("what is typed after a slash is understood", () => {
+  const claude = { id: "claude", label: "Claude Code", available: true, can: ["plan", "aside", "gauge", "compact"], models: [{ id: "default", label: "Default", efforts: ["low", "xhigh"] }, { id: "opus", label: "Opus 5", efforts: ["low", "max"] }, { id: "old", label: "Old one" }] } as unknown as Harness;
+  const practice = { id: "practice", label: "Practice agent", available: true, can: ["plan", "aside"], models: [] } as unknown as Harness;
+  assert.deepEqual(commandIn("/plan fix\nthe login"), { name: "plan", rest: "fix\nthe login" });
+  assert.deepEqual(commandIn(" /engineering:Debug "), { name: "engineering:debug", rest: "" });
+  for (const text of ["/usr/bin is missing", "a /plan", "/", "// a comment", "plan"]) assert.equal(commandIn(text), null, text);
+
+  assert.deepEqual([effortsOf(claude, null), effortsOf(claude, "opus"), effortsOf(claude, "old"), effortsOf(practice, null)], [["low", "xhigh"], ["low", "max"], [], []]);
+  const theirs = [{ name: "init", about: "Their own" }, { name: "init", about: "Twice" }, { name: "compact", about: "Theirs" }, { name: "__x", about: "" }];
+  const names = (harness: Harness, model: string | null, inside: boolean) => commandsFor(harness, model, inside, theirs).map((item) => item.name);
+  assert.deepEqual(names(claude, null, false), ["plan", "effort", "model", "permissions", "init", "compact"].filter((name) => name !== "compact"));
+  assert.ok(!names(claude, "old", true).includes("effort"));
+  // Where the app has nothing by that name, the program's own counts.
+  assert.deepEqual(names(practice, null, true), ["plan", "btw", "clear", "diff", "rename", "stop", "init", "compact"]);
+  assert.deepEqual(find([{ name: "code-review", about: "" }, { name: "review", about: "" }, { name: "x", about: "To review" }, { name: "rename", about: "" }], "re").map((item) => item.name), ["review", "rename", "code-review"]);
+  assert.deepEqual(valuesOf("effort", claude, null).map((item) => item.value), ["default", "low", "xhigh"]);
+  assert.deepEqual(valuesOf("approvals", claude, null).map((item) => item.value), ["plan", "ask", "edit", "free"]);
+  assert.deepEqual(valuesOf("rename", claude, null), []);
+
+  const means = (text: string, harness = claude, model: string | null = null, inside = true) => meantBy(text, harness, model, inside);
+  assert.deepEqual(means("/plan the login"), { type: "set", settings: { planning: true }, say: "the login", words: "shows you a plan first" });
+  assert.deepEqual(means("/effort Extra high"), { type: "set", settings: { effort: "xhigh" }, words: "works with extra high effort" });
+  assert.equal(means("/effort max").type, "no");
+  assert.deepEqual(means("/model opus"), { type: "set", settings: { model: "opus" }, words: "uses Opus 5" });
+  assert.deepEqual(means("/permissions free"), { type: "set", settings: { leash: "off", planning: false }, words: "runs anything it wants" });
+  for (const text of ["/effort", "/model", "/permissions", "/btw", "/rename"]) assert.deepEqual(means(text), { type: "more" }, text);
+  assert.deepEqual(means("/btw why?"), { type: "do", name: "btw", rest: "why?" });
+  assert.deepEqual(means("/new"), { type: "do", name: "clear", rest: "" });
+  assert.equal(means("/clear", claude, null, false).type, "no");
+  assert.equal(means("/effort low", practice).type, "no");
+  for (const text of ["/shipit Mars", "/usr/bin", "Hello"]) assert.deepEqual(means(text), { type: "theirs" }, text);
+  assert.deepEqual(means("/compact", practice), { type: "theirs" });
+});
+
+test("what someone thinks of a plan reads like one message", () => {
+  assert.equal(planNotes([{ quote: "2. Print it\n   twice", text: "Once is enough" }], " Thanks ", null), "> 2. Print it\n>    twice\n\nOnce is enough\n\nThanks");
+  assert.equal(planNotes([], "", "# Mine\n"), "I also changed the plan myself. Go on from this version:\n\n# Mine");
+  assert.equal(planNotes([], "", null), "");
+  assert.deepEqual(gist("# Plan: **Blue** shed\n\nText\n\n1. Buy [paint](http://x)\n   - not this\n2. `paint()`\n3) c\n- d\n- e\n\n```\n- code\n```"), { title: "Blue shed", steps: ["Buy paint", "`paint()`", "c", "d"], more: 1 });
+  assert.deepEqual(gist("Rename it.\nThen test."), { title: "Rename it.", steps: [], more: 0 });
 });
 
 test("the address of a server is found in what it prints", () => {
@@ -134,6 +177,10 @@ test("the headline says the most urgent thing", () => {
   const clashes = clashesOf([overlap("x"), overlap("y"), { projectId: "p", path: "z", agentIds: ["b", "c"] }]);
   assert.deepEqual(clashes.map((clash) => clash.paths), [["x", "y"], ["z"]]);
   assert.equal(headline([agent({ state: "asking" })], clashes), "Wren has a question.");
+  const plan = { state: "asking", ask: { kind: "plan" } } as Partial<Agent>;
+  assert.equal(headline([agent(plan)], clashes), "Wren has a plan.");
+  assert.equal(headline([agent(plan), agent({ ...plan, name: "Fig" })], []), "Wren and Fig have plans.");
+  assert.equal(headline([agent(plan), agent({ state: "asking", name: "Fig" })], []), "Wren and Fig have questions.");
   assert.equal(headline([], clashesOf([overlap("x")])), "Two agents want the same file.");
   assert.equal(headline([agent({}), agent({ name: "Fig" })], []), "Wren and Fig are on it.");
   assert.equal(headline([], []), "What should get done?");

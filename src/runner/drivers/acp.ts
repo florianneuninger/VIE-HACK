@@ -2,9 +2,9 @@
 import { randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import type { StepKind } from "../../shared/types.ts";
+import type { Command, StepKind } from "../../shared/types.ts";
 import { Peer, RpcError } from "../peer.ts";
-import { clip, firstLine, heldBy, isInside, reminded, short, type Driver, type Events, type Outcome, type Setup } from "./driver.ts";
+import { clip, firstLine, heldBy, isInside, reminded, short, withPlan, type Driver, type Events, type Outcome, type Setup } from "./driver.ts";
 
 type Json = Record<string, unknown>;
 
@@ -29,6 +29,10 @@ interface ConfigOption {
 const KINDS: Record<string, StepKind> = { read: "read", edit: "edit", delete: "edit", move: "edit", search: "search", execute: "run", fetch: "web" };
 const DOING: Record<StepKind, string> = { read: "Reading", edit: "Editing", search: "Searching", run: "Running", web: "Opening", board: "Updating the board", other: "Using" };
 
+/** The protocol has no plans to approve. So it is asked for one, and held to it. */
+const PLAN_FIRST = "Make a plan first. Look around as much as you need, but do not change any files, and run nothing that changes something. End with the whole plan as your last message, in Markdown. A person reads it and decides.";
+const NOT_YET = "You are planning. Do not change files before the person has approved your plan.";
+
 export function openAcp(command: string[], login: string | null) {
   return async (setup: Setup, events: Events): Promise<Driver> => {
     let leash = setup.leash;
@@ -37,12 +41,17 @@ export function openAcp(command: string[], login: string | null) {
     /** Old messages come again while a conversation is loaded. */
     let replaying = false;
     let writing: { id: string; text: string } | null = null;
+    let planning = false;
+    /** The last thing it said in full. */
+    let said = "";
+    let commands: Command[] = [];
+    let model = setup.model;
     const tools = new Map<string, ToolCall>();
     /** Files a person just allowed to change. */
     const granted = new Set<string>();
 
     const flush = () => {
-      if (writing?.text.trim()) events.item({ id: writing.id, kind: "agent", text: writing.text });
+      if (writing?.text.trim()) events.item({ id: writing.id, kind: "agent", text: (said = writing.text) });
       writing = null;
     };
     const finish = (outcome: Outcome) => {
@@ -88,8 +97,13 @@ export function openAcp(command: string[], login: string | null) {
     const peer = new Peer(command, setup.folder, {}, {
       closed: (reason) => finish({ outcome: "failed", error: reason }),
       notice(method, params) {
-        if (method !== "session/update" || replaying) return;
+        if (method !== "session/update") return;
         const update = params.update as Json & { sessionUpdate: string };
+        if (update.sessionUpdate === "available_commands_update") {
+          commands = (update.availableCommands as { name: string; description?: string; input?: { hint?: string } | null }[]).map(({ name, description, input }) => ({ name: name.replace(/^\//, ""), about: firstLine(description ?? "", 160), ...(input?.hint && { hint: input.hint }) }));
+          return;
+        }
+        if (replaying) return;
         const kind = update.sessionUpdate;
         if (kind === "agent_message_chunk") {
           const content = update.content as { type: string; text?: string };
@@ -129,9 +143,10 @@ export function openAcp(command: string[], login: string | null) {
           const paths = (call.locations ?? []).map((location) => location.path);
           const edits = KINDS[call.kind ?? ""] === "edit";
           if (edits && paths.some((path) => events.holder(short(setup.folder, path)))) return select(pick("reject_once") ?? pick("reject_always"));
+          if (edits && planning) return select(pick("reject_once") ?? pick("reject_always"));
           const board = /crowd/i.test(call.title ?? "") && /_(board|tasks?|files|agent|helper|person)\b/.test(call.title ?? "");
           const inside = paths.length > 0 && paths.every((path) => isInside(setup.folder, path));
-          if (leash === "off" || board || (leash === "normal" && edits && inside)) {
+          if ((leash === "off" && !planning) || board || (leash === "normal" && edits && inside)) {
             const yes = pick("allow_once") ?? pick("allow_always");
             if (yes) return select(yes);
           }
@@ -166,6 +181,7 @@ export function openAcp(command: string[], login: string | null) {
         if (method === "fs/write_text_file") {
           const path = resolve(setup.folder, params.path as string);
           if (!isInside(setup.folder, path)) throw new RpcError("Stay inside the project folder.", -32000);
+          if (planning) throw new RpcError(NOT_YET, -32000);
           const holder = events.holder(short(setup.folder, path));
           if (holder) throw new RpcError(heldBy(short(setup.folder, path), holder), -32000);
           // Not every agent asks before it writes. On a short leash, this is where it has to.
@@ -197,6 +213,7 @@ export function openAcp(command: string[], login: string | null) {
     let sees = false;
     const servers = [{ name: "crowd", command: setup.board.command, args: setup.board.args, env: Object.entries(setup.board.env).map(([name, value]) => ({ name, value })) }];
     let fresh = true;
+    let pickModel: ((value: string) => Promise<void>) | null = null;
     try {
       const hello = await peer.call<{ protocolVersion?: number; agentCapabilities?: { loadSession?: boolean; promptCapabilities?: { image?: boolean } | null; sessionCapabilities?: { resume?: object | null } | null } }>(
         "initialize",
@@ -232,11 +249,8 @@ export function openAcp(command: string[], login: string | null) {
         events.session(session);
       }
       const choice = options?.find((option) => option.category === "model" || option.id === "model");
-      if (setup.model && choice && choice.currentValue !== setup.model) {
-        await peer.call("session/set_config_option", { sessionId: session, configId: choice.id, value: setup.model }, 20_000).catch((error: Error) =>
-          events.item({ id: randomUUID(), kind: "note", text: `It stays on its default model: ${error.message}` }),
-        );
-      }
+      if (choice) pickModel = (value) => peer.call("session/set_config_option", { sessionId: session, configId: choice.id, value }, 20_000).then(() => {}, (error: Error) => events.item({ id: randomUUID(), kind: "note", text: `It stays on its model: ${error.message}` }));
+      if (setup.model && choice?.currentValue !== setup.model) await pickModel?.(setup.model);
     } catch (error) {
       peer.end();
       // -32000 is how this protocol says "sign in first".
@@ -244,23 +258,34 @@ export function openAcp(command: string[], login: string | null) {
       throw error;
     }
 
+    const turn = (text: string, along: unknown[]) =>
+      new Promise<{ outcome: Outcome; plan: string }>((resolve) => {
+        said = "";
+        running = { done: (outcome) => resolve({ outcome, plan: said }), stopping: false };
+        const prompt = [...along, { type: "text", text }];
+        peer.call<{ stopReason: string }>("session/prompt", { sessionId: session, prompt }).then(
+          ({ stopReason }) => {
+            if (stopReason === "cancelled") finish({ outcome: "stopped" });
+            else if (stopReason === "refusal") finish({ outcome: "failed", error: "The model declined to work on this." });
+            else if (stopReason === "end_turn") finish({ outcome: "ready" });
+            else finish({ outcome: "failed", error: "It ran out of room for this turn. Send “continue” to carry on." });
+          },
+          (error: Error) => finish({ outcome: "failed", error: error.message }),
+        );
+      });
+
     return {
-      send(text, earlier, files) {
-        return new Promise<Outcome>((resolve) => {
-          running = { done: resolve, stopping: false };
-          // Without this, the text still says where they are.
-          const pictures = sees ? files.flatMap(({ picture }) => (picture ? [{ type: "image", mimeType: picture.type, data: picture.data }] : [])) : [];
-          const prompt = [...pictures, { type: "text", text: fresh ? `${setup.instructions}\n\n---\n\n${reminded(text, earlier)}` : text }];
-          fresh = false;
-          peer.call<{ stopReason: string }>("session/prompt", { sessionId: session, prompt }).then(
-            ({ stopReason }) => {
-              if (stopReason === "cancelled") finish({ outcome: "stopped" });
-              else if (stopReason === "refusal") finish({ outcome: "failed", error: "The model declined to work on this." });
-              else if (stopReason === "end_turn") finish({ outcome: "ready" });
-              else finish({ outcome: "failed", error: "It ran out of room for this turn. Send “continue” to carry on." });
-            },
-            (error: Error) => finish({ outcome: "failed", error: error.message }),
-          );
+      async send(text, earlier, files, manner) {
+        if (manner.model && manner.model !== model) await pickModel?.((model = manner.model));
+        const message = fresh ? `${setup.instructions}\n\n---\n\n${reminded(text, earlier)}` : text;
+        fresh = false;
+        // Without this, the text still says where they are.
+        const pictures = sees ? files.flatMap(({ picture }) => (picture ? [{ type: "image", mimeType: picture.type, data: picture.data }] : [])) : [];
+        planning = manner.planning;
+        if (!planning) return (await turn(message, pictures)).outcome;
+        return withPlan(events, message, (words, still) => {
+          planning = still;
+          return turn(still ? `${PLAN_FIRST}\n\n---\n\n${words}` : words, pictures.splice(0));
         });
       },
       interrupt() {
@@ -280,6 +305,7 @@ export function openAcp(command: string[], login: string | null) {
         peer.end();
       },
       gone: () => peer.over,
+      commands: () => commands,
     };
   };
 }

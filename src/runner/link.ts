@@ -81,7 +81,9 @@ async function waitForGit(over: () => boolean): Promise<boolean> {
   return false;
 }
 
-const methods: { [M in Method]: (params: Methods[M]["params"]) => Promise<Methods[M]["result"]> } = {
+/** These need the agents that run here. The others only need the disk. */
+type WithAgents = "commands" | "aside" | "gauge";
+const methods: { [M in Exclude<Method, WithAgents>]: (params: Methods[M]["params"]) => Promise<Methods[M]["result"]> } = {
   probe: async ({ custom }) => ({ harnesses: await probe(custom), git: await git.hasGit() }),
   browse: ({ path }) => browse(path),
   inspect: async ({ path, init, known }) => ({ ...(await git.inspect(path, init)), gone: (known ?? []).filter((folder) => !existsSync(folder)) }),
@@ -186,6 +188,7 @@ export async function stayLinked({ url, token, onState, signal }: LinkOptions): 
   }
 
   const work = new Work(url, report, fetchFile);
+  const all: { [M in Method]: (params: Methods[M]["params"]) => Promise<Methods[M]["result"]> } = { ...methods, commands: (params) => work.commands(params), aside: (params) => work.aside(params), gauge: (params) => work.gauge(params) };
   let looks = 0;
 
   async function obey(order: Order): Promise<void> {
@@ -204,7 +207,7 @@ export async function stayLinked({ url, token, onState, signal }: LinkOptions): 
     } else if (order.type === "call") {
       try {
         if (order.method === "cleanup") await work.trials.leave((order.params as Methods["cleanup"]["params"]).folder);
-        const result = await (methods[order.method] as (params: unknown) => Promise<unknown>)(order.params);
+        const result = await (all[order.method] as (params: unknown) => Promise<unknown>)(order.params);
         report({ type: "reply", id: order.id, ok: true, result });
       } catch (error) {
         report({ type: "reply", id: order.id, ok: false, error: (error as Error).message });

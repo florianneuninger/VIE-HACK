@@ -5,6 +5,7 @@ import * as agents from "./agents.ts";
 import { MOST_FILES } from "./attachments.ts";
 import * as auth from "./auth.ts";
 import { touchPerson } from "./board.ts";
+import * as commands from "./commands.ts";
 import * as computers from "./computers.ts";
 import { run, saveSetting } from "./db.ts";
 import * as github from "./github.ts";
@@ -154,7 +155,9 @@ export const actions = {
       computerId: id,
       harness: id,
       model: short.nullable().optional(),
+      effort: short.nullable().optional(),
       leash,
+      planning: z.boolean().optional(),
       open: z.boolean().optional(),
     }),
     ({ person }, input) => agents.startAgent(person, input),
@@ -178,12 +181,18 @@ export const actions = {
       askId: z.string().max(200),
       answer: z.object({
         option: short.optional(),
-        note: z.string().max(4000).optional(),
+        note: z.string().max(40_000).optional(),
+        plan: text.optional(),
         answers: z.record(z.string().max(1000), z.array(z.string().max(4000)).max(20)).optional(),
       }),
     }),
     ({ person }, input) => agents.answer(person, input.agentId, input.askId, input.answer),
   ),
+  tune: action(z.object({ agentId: id, model: short.nullable().optional(), effort: short.nullable().optional(), planning: z.boolean().optional() }), ({ person }, { agentId, ...patch }) => commands.tune(person, agentId, patch)),
+  clear: action(z.object({ agentId: id }), ({ person }, input) => commands.clear(person, input.agentId)),
+  aside: action(z.object({ agentId: id, question: z.string().trim().min(1).max(10_000) }), ({ person }, input) => commands.aside(person, input.agentId, input.question)),
+  gauge: action(z.object({ agentId: id }), ({ person }, input) => commands.gauge(person, input.agentId)),
+  commands: action(z.object({ agentId: id.optional(), projectId: id.optional(), computerId: id.optional(), harness: id.optional() }), async ({ person }, input) => ({ commands: await commands.commands(person, input) })),
   stop: action(z.object({ agentId: id }), ({ person }, input) => agents.stop(person, input.agentId)),
   setLeash: action(z.object({ agentId: id, leash }), ({ person }, input) => agents.setLeash(person, input.agentId, input.leash)),
   setOpen: action(z.object({ agentId: id, open: z.boolean() }), ({ person }, input) => agents.setOpen(person, input.agentId, input.open)),

@@ -50,6 +50,31 @@ export function quote(patch: string, { start, end, side = "additions", endSide =
   };
 }
 
+/** What someone wrote next to a part of a plan. */
+export interface PlanNote {
+  /** The part, the way it stands in the plan. */
+  quote: string;
+  text: string;
+}
+
+/** What should be different about a plan, as the one text an agent reads. */
+export function planNotes(notes: PlanNote[], more: string, edited: string | null): string {
+  const quoted = ({ quote }: PlanNote) => {
+    const lines = quote.split("\n");
+    return (lines.length > LONGEST ? [...lines.slice(0, LONGEST - 1), "…"] : lines).map((line) => `> ${line}`);
+  };
+  return [...notes.map((note) => [...quoted(note), "", note.text].join("\n")), more.trim(), edited?.trim() && `I also changed the plan myself. Go on from this version:\n\n${edited.trim()}`].filter(Boolean).join("\n\n");
+}
+
+/** What a plan is about, for where there is no room for all of it. */
+export function gist(plan: string, most = 4): { title: string | null; steps: string[]; more: number } {
+  const plain = (line: string) => line.replace(/\*\*|__/g, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").trim();
+  const lines = plan.replace(/^```[\s\S]*?^```/gm, "").split("\n");
+  const heading = lines.find((line) => /^#{1,6}\s/.test(line)) ?? lines.find((line) => /^[^\s\-*|>]/.test(line));
+  const steps = lines.flatMap((line) => /^(?:\d+[.)]|[-*+])\s+(?:\[[ x]\]\s+)?(.+)$/.exec(line)?.[1] ?? []);
+  return { title: heading ? plain(heading.replace(/^#+\s*/, "").replace(/^plan:\s*/i, "")) || null : null, steps: steps.slice(0, most).map(plain), more: Math.max(0, steps.length - most) };
+}
+
 export const COMMENTS = "Comments on your changes:";
 
 /** The same for an agent, which reads one text. */

@@ -5,7 +5,7 @@
  * It answers with POST /api/runner/report: a batch of `Report`s, in order.
  * It never listens on a port, so it works behind any firewall.
  */
-import type { Answer, Ask, Attachment, FileChange, Harness, Item, Leash, Trial } from "./types.ts";
+import type { Answer, Ask, Attachment, Command, FileChange, Gauge, Harness, Item, Leash, Trial } from "./types.ts";
 
 export interface ProjectBrief {
   id: string;
@@ -27,7 +27,10 @@ export interface AgentBrief {
   /** For a harness the team added: the command line. */
   command: string[] | null;
   model: string | null;
+  effort: string | null;
   leash: Leash;
+  /** Show a plan first. */
+  planning: boolean;
   /** Lets the agent's board tools talk to the server. */
   token: string;
   branch: string | null;
@@ -62,8 +65,19 @@ export interface Methods {
   /** Commands that probably start what is in this folder. */
   ways: { params: { folder: string }; result: { commands: string[] } };
   githubToken: { params: Record<string, never>; result: { token: string } };
+  /** What can be typed after a slash. With an agent, what its program says itself. */
+  commands: { params: { agentId: string | null; harness: string; folder: string | null }; result: { commands: Command[] } };
+  /** A question that is not part of the conversation. */
+  aside: { params: Visit & { question: string }; result: { text: string } };
+  gauge: { params: Visit; result: Gauge };
 }
 export type Method = keyof Methods;
+
+/** Enough to wake up an agent whose program is not running. */
+export interface Visit {
+  agent: AgentBrief;
+  project: ProjectBrief;
+}
 
 export interface FolderListing {
   path: string;
@@ -134,5 +148,7 @@ export type Report =
   | { type: "askGone"; agentId: string; askId: string }
   /** It said it was done, and now goes on by itself. Another "turn" follows. */
   | { type: "again"; agentId: string }
+  /** It began to plan by itself, or stopped planning. */
+  | { type: "planning"; agentId: string; on: boolean }
   | ({ type: "touched"; agentId: string } & Touched)
   | { type: "turn"; agentId: string; outcome: "ready" | "stopped" | "failed"; error?: string };

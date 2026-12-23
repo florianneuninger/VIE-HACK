@@ -222,7 +222,9 @@ export interface AgentRow {
   parent_id: string | null;
   harness: string;
   model: string | null;
+  effort: string | null;
   leash: Leash;
+  planning: number;
   state: AgentState;
   doing: string | null;
   ask: string | null;
@@ -261,7 +263,9 @@ export function agentView(row: AgentRow, viewerId: string): Agent {
     parentId: row.parent_id,
     harness: row.harness,
     model: row.model,
+    effort: row.effort,
     leash: row.leash,
+    planning: row.planning === 1,
     state: row.state,
     doing: row.doing,
     away: row.state !== "done" && !connectedComputers().has(row.computer_id),

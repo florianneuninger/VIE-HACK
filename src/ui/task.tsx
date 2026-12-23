@@ -15,8 +15,34 @@ export function taskText(task: Task): string {
   return `${task.title}${task.notes.trim() ? `\n\n${task.notes.trim()}` : ""}${issue}`;
 }
 
+/** What has to be done before a task makes sense. */
+function Needs({ projectId, except, needs, onToggle }: { projectId: string; /** It cannot wait for itself. */ except?: string; needs: string[]; /** Missing for those who may only look. */ onToggle?: (id: string) => unknown }) {
+  const tasks = useBoard((state) => state.tasks);
+  const others = Object.values(tasks)
+    .filter((item) => item.projectId === projectId && item.id !== except && !item.done && !needs.includes(item.id))
+    .sort((a, b) => a.number - b.number);
+  return (
+    <>
+      {needs.map((id) => tasks[id]).map((item) => item && (
+        <span key={item.id} className={item.done ? "tag tag-good" : "tag"}>
+          {item.done && <Check size={12} weight="bold" />}
+          <span className="cut">
+            #{item.number} {item.title}
+          </span>
+          {onToggle && (
+            <button type="button" aria-label={`Do not wait for ${item.title}`} onClick={() => onToggle(item.id)}>
+              ×
+            </button>
+          )}
+        </span>
+      ))}
+      {onToggle && others.length > 0 && <Picker label={needs.length > 0 ? "Add another" : "Nothing. It can start any time"} value="" onChange={onToggle} choices={others.map((item) => ({ value: item.id, label: `#${item.number} ${item.title}` }))} />}
+    </>
+  );
+}
+
 export function TaskDialog({ task, onClose }: { task: Task; onClose: () => void }) {
-  const { tasks, people, me } = useBoard();
+  const { people, me } = useBoard();
   const router = useRouter();
   const launch = useLaunch(task.projectId);
   const [title, setTitle] = useState(task.title);
@@ -24,9 +50,6 @@ export function TaskDialog({ task, onClose }: { task: Task; onClose: () => void 
   const [removing, setRemoving] = useState(false);
   const canEdit = me.role !== "viewer";
   const upload = useUpload(task.files.length, (file) => act("updateTask", { id: task.id, addFiles: [file.id] }), !canEdit);
-  const others = Object.values(tasks)
-    .filter((item) => item.projectId === task.projectId && item.id !== task.id && (!item.done || task.needs.includes(item.id)))
-    .sort((a, b) => a.number - b.number);
 
   const save = async () => {
     if (title.trim() && (title !== task.title || notes !== task.notes)) await act("updateTask", { id: task.id, title, notes });
@@ -116,22 +139,7 @@ export function TaskDialog({ task, onClose }: { task: Task; onClose: () => void 
           </dd>
           <dt>Comes after</dt>
           <dd className="task-needs">
-            {task.needs.map((id) => tasks[id]).map((item) => item && (
-              <span key={item.id} className={item.done ? "tag tag-good" : "tag"}>
-                {item.done && <Check size={12} weight="bold" />}
-                <span className="cut">
-                  #{item.number} {item.title}
-                </span>
-                {canEdit && (
-                  <button type="button" aria-label={`Do not wait for ${item.title}`} onClick={() => void attempt(() => toggle(item.id))}>
-                    ×
-                  </button>
-                )}
-              </span>
-            ))}
-            {canEdit && others.length > 0 && (
-              <Picker label={task.needs.length > 0 ? "Add another" : "Nothing. It can start any time"} value="" onChange={(id) => void attempt(() => toggle(id))} choices={others.filter((item) => !task.needs.includes(item.id)).map((item) => ({ value: item.id, label: `#${item.number} ${item.title}` }))} />
-            )}
+            <Needs projectId={task.projectId} except={task.id} needs={task.needs} onToggle={canEdit ? (id) => void attempt(() => toggle(id)) : undefined} />
           </dd>
         </dl>
       </div>
@@ -146,9 +154,11 @@ export function NewTaskDialog({ projectId, onClose }: { projectId: string; onClo
   const [title, setTitle] = useState("");
   const [notes, setNotes] = useState("");
   const [files, setFiles] = useState<Attachment[]>([]);
+  const [needs, setNeeds] = useState<string[]>([]);
+  const waitable = useBoard((state) => Object.values(state.tasks).some((task) => task.projectId === projectId && !task.done));
   const upload = useUpload(files.length, (file) => setFiles((now) => [...now, file]));
   const add = async () => {
-    await act("addTask", { projectId, title, notes, files: files.map((file) => file.id) });
+    await act("addTask", { projectId, title, notes, needs, files: files.map((file) => file.id) });
     onClose();
   };
   return (
@@ -176,6 +186,14 @@ export function NewTaskDialog({ projectId, onClose }: { projectId: string; onClo
         <div className="task-add">
           <AddFiles upload={upload} words="Add a picture or a file" />
         </div>
+        {waitable && (
+          <dl className="task-facts">
+            <dt>Comes after</dt>
+            <dd className="task-needs">
+              <Needs projectId={projectId} needs={needs} onToggle={(id) => setNeeds((now) => (now.includes(id) ? now.filter((item) => item !== id) : [...now, id]))} />
+            </dd>
+          </dl>
+        )}
       </form>
     </Dialog>
   );

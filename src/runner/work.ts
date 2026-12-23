@@ -2,22 +2,27 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
+import { homedir } from "node:os";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { slugify } from "../shared/names.ts";
-import type { Order, ProjectBrief, Report } from "../shared/protocol.ts";
-import type { Answer, Attachment, Leash } from "../shared/types.ts";
+import type { Methods, Order, ProjectBrief, Report, Visit } from "../shared/protocol.ts";
+import type { Answer, Attachment, Command, Gauge, Leash } from "../shared/types.ts";
 import { instructions } from "./brief.ts";
 import type { Driver, Events, LocalFile, Outcome } from "./drivers/driver.ts";
 import { agentEnv, endTree, home } from "./env.ts";
 import { addWorktree, clone, GitError, lostProject, madeHere, removeWorktree, touchedFiles } from "./git.ts";
-import { openerFor } from "./harnesses.ts";
+import { commandsOf, openerFor } from "./harnesses.ts";
 import { Trials } from "./trial.ts";
 
 type Prompt = Extract<Order, { type: "prompt" }>;
 
 interface Running {
   driver: Driver | null;
+  /** Its program is just starting. */
+  opening: Promise<Driver> | null;
+  /** The conversation its program is in. */
+  session: string | null;
   busy: boolean;
   stopped: boolean;
   /** It goes on by itself after its turn. Ends when that is over. */
@@ -77,7 +82,7 @@ export class Work {
   private get(id: string, leash: Leash): Running {
     let agent = this.agents.get(id);
     if (!agent) {
-      agent = { driver: null, busy: false, stopped: false, own: null, waits: false, leash, asks: new Map(), locks: new Map(), folder: "", base: "main", timer: null, used: Date.now() };
+      agent = { driver: null, opening: null, session: null, busy: false, stopped: false, own: null, waits: false, leash, asks: new Map(), locks: new Map(), folder: "", base: "main", timer: null, used: Date.now() };
       this.agents.set(id, agent);
     }
     return agent;
@@ -101,13 +106,13 @@ export class Work {
     agent.used = Date.now();
     this.leash(id, order.agent.leash);
     let result: Outcome;
-    if (agent.driver?.gone?.()) agent.driver = null;
     try {
+      this.forget(agent, order.agent.session);
       const folder = await this.place(agent, order);
       const files = await this.files(folder, order.files ?? []);
-      agent.driver ??= await this.open(agent, order, folder);
+      const driver = await this.driver(agent, order, folder);
       const text = files.length === 0 ? order.text : `${order.text}\n\nAttached:\n${files.map((file) => `- ${file.path}`).join("\n")}`.trim();
-      result = agent.stopped ? { outcome: "stopped" } : await agent.driver.send(text, order.earlier ?? "", files);
+      result = agent.stopped ? { outcome: "stopped" } : await driver.send(text, order.earlier ?? "", files, order.agent);
     } catch (error) {
       result = agent.stopped ? { outcome: "stopped" } : { outcome: "failed", error: (error as Error).message };
     }
@@ -219,14 +224,68 @@ export class Work {
     });
   }
 
-  private async open(agent: Running, order: Prompt, folder: string): Promise<Driver> {
+  /** Someone wanted a fresh start, or its program has ended: then the one that is there is of no use. */
+  private forget(agent: Running, session: string | null): void {
+    if (agent.driver?.gone?.()) agent.driver = null;
+    if (agent.session !== null && session === null) {
+      agent.driver?.close();
+      agent.driver = null;
+    }
+    agent.session = session;
+  }
+
+  /** Its program. Two who need it at the same time get the same one. */
+  private driver(agent: Running, order: Visit, folder: string): Promise<Driver> {
+    if (agent.driver) return Promise.resolve(agent.driver);
+    return (agent.opening ??= this.open(agent, order, folder)
+      .then((driver) => (agent.driver = driver))
+      .finally(() => (agent.opening = null)));
+  }
+
+  /** For a question to the program itself. Wakes it up if need be, and does not count as a turn. */
+  private async visit<T>({ agent: brief, project }: Visit, talk: (driver: Driver) => Promise<T>): Promise<T> {
+    if (!brief.folder || !existsSync(brief.folder)) throw new Error("Its copy of the project is not there any more.");
+    const agent = this.get(brief.id, brief.leash);
+    if (!agent.busy) this.forget(agent, brief.session);
+    agent.folder ||= brief.folder;
+    agent.base = project.defaultBranch;
+    const driver = await this.driver(agent, { agent: brief, project }, brief.folder);
+    agent.used = Date.now();
+    if (this.agents.get(brief.id) !== agent) {
+      driver.close();
+      throw new Error("It has gone home.");
+    }
+    return talk(driver);
+  }
+
+  aside({ question, ...visit }: Methods["aside"]["params"]): Promise<{ text: string }> {
+    return this.visit(visit, async (driver) => {
+      if (!driver.aside) throw new Error("This agent cannot answer on the side.");
+      return { text: await driver.aside(question) };
+    });
+  }
+
+  gauge(visit: Visit): Promise<Gauge> {
+    return this.visit(visit, (driver) => driver.gauge?.() ?? Promise.resolve({ context: null, limits: [], servers: [] }));
+  }
+
+  async commands({ agentId, harness, folder }: Methods["commands"]["params"]): Promise<{ commands: Command[] }> {
+    const running = (agentId && this.agents.get(agentId)?.driver?.commands?.()) || [];
+    return { commands: running.length > 0 ? running : await commandsOf(harness, folder && existsSync(folder) ? folder : homedir()) };
+  }
+
+  private async open(agent: Running, order: Visit, folder: string): Promise<Driver> {
     const { agent: brief, project } = order;
     const id = brief.id;
     const scratch = join(home(), "run", id);
     await mkdir(scratch, { recursive: true, mode: 0o700 });
     const at = () => new Date().toISOString();
     const events: Events = {
-      session: (session) => this.report({ type: "session", agentId: id, session }),
+      session: (session) => {
+        agent.session = session;
+        this.report({ type: "session", agentId: id, session });
+      },
+      planning: (on) => this.report({ type: "planning", agentId: id, on }),
       doing: (text) => this.report({ type: "doing", agentId: id, doing: text }),
       item: (item) => this.report({ type: "item", item: { ...item, agentId: id, at: at() } }),
       delta: (itemId, text) => this.report({ type: "delta", agentId: id, itemId, text }),
@@ -272,6 +331,8 @@ export class Work {
         name: brief.name,
         folder,
         model: brief.model,
+        effort: brief.effort,
+        planning: brief.planning,
         leash: agent.leash,
         session: brief.session,
         instructions: instructions(brief, project, brief.branch ?? "your own branch"),

@@ -65,6 +65,11 @@ const table = () => {
       answer: { agentId, askId: "ask", answer: { option: "yes" } },
       stop: { agentId },
       setLeash: { agentId, leash: "off" },
+      tune: { agentId, planning: true },
+      clear: { agentId },
+      aside: { agentId, question: "What did they say?" },
+      gauge: { agentId },
+      commands: { agentId },
       setOpen: { agentId, open: true },
       takeOver: { agentId },
       revertFile: { agentId, path: "README.md" },
@@ -140,7 +145,7 @@ test("someone who becomes a viewer can no longer use the agents they started", a
   await until(async () => (await owner.state()).agents.find((item) => item.id === agentId)?.state === "ready");
   const me = (await member.state()).me.id;
   await owner.do("setRole", { personId: me, role: "viewer" });
-  for (const [name, input] of Object.entries({ merge: { agentId }, publish: { agentId }, say: { agentId, text: "More" }, setLeash: { agentId, leash: "off" }, revertFile: { agentId, path: "README.md" }, stop: { agentId }, markDone: { agentId }, discard: { agentId } })) {
+  for (const [name, input] of Object.entries({ merge: { agentId }, publish: { agentId }, say: { agentId, text: "More" }, setLeash: { agentId, leash: "off" }, tune: { agentId, planning: true }, clear: { agentId }, aside: { agentId, question: "Why?" }, revertFile: { agentId, path: "README.md" }, stop: { agentId }, markDone: { agentId }, discard: { agentId } })) {
     assert.equal(await outcome(member, name, input), 403, name);
   }
   // Their own words stay readable to them, and an admin can end the agent.

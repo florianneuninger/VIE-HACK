@@ -2,11 +2,11 @@
 import { spawn } from "node:child_process";
 import { homedir } from "node:os";
 import type { CustomHarness } from "../shared/protocol.ts";
-import type { Harness, ModelChoice } from "../shared/types.ts";
+import type { Ability, Command, Harness, ModelChoice } from "../shared/types.ts";
 import { agentEnv, endTree } from "./env.ts";
 import { openAcp } from "./drivers/acp.ts";
-import { openClaude } from "./drivers/claude.ts";
-import { openCodex, type CodexModel } from "./drivers/codex.ts";
+import { claudeCommands, openClaude } from "./drivers/claude.ts";
+import { codexCommands, openCodex, skillsIn, type CodexModel } from "./drivers/codex.ts";
 import type { OpenDriver } from "./drivers/driver.ts";
 import { openPlain } from "./drivers/plain.ts";
 import { openPractice } from "./drivers/practice.ts";
@@ -22,6 +22,9 @@ interface Known {
   /** null: cannot tell without starting it. */
   signedIn(): Promise<boolean | null>;
   models(): Promise<ModelChoice[]>;
+  can: Ability[];
+  /** What can be typed after a slash in this folder. Missing: only a running one knows. */
+  commands?(folder: string): Promise<Command[]>;
 }
 
 function capture(command: string[], timeout = 12_000): Promise<{ code: number | null; out: string; missing: boolean }> {
@@ -39,26 +42,25 @@ function capture(command: string[], timeout = 12_000): Promise<{ code: number | 
 const unknown = async () => null;
 const none = async () => [];
 
-async function claudeModels(): Promise<ModelChoice[]> {
-  const fallback = [
-    { id: "default", label: "Default" },
-    { id: "opus", label: "Opus" },
-    { id: "sonnet", label: "Sonnet" },
-    { id: "haiku", label: "Haiku" },
-  ];
+interface ClaudeHello {
+  models?: { value: string; displayName: string; supportedEffortLevels?: string[] | null }[];
+  commands?: Parameters<typeof claudeCommands>[0];
+}
+
+/** How Claude Code introduces itself in this folder. Costs nothing, because no model is asked. */
+function helloClaude(folder: string): Promise<ClaudeHello> {
   return new Promise((done) => {
     const args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--no-session-persistence"];
-    const child = spawn("claude", args, { cwd: homedir(), env: agentEnv(), stdio: ["pipe", "pipe", "ignore"], detached: process.platform !== "win32" });
-    const end = (models: ModelChoice[]) => (clearTimeout(timer), endTree(child), done(models));
-    const timer = setTimeout(() => end(fallback), 15_000);
-    child.on("error", () => end(fallback));
-    child.on("close", () => end(fallback));
+    const child = spawn("claude", args, { cwd: folder, env: agentEnv(), stdio: ["pipe", "pipe", "ignore"], detached: process.platform !== "win32" });
+    const end = (hello: ClaudeHello) => (clearTimeout(timer), endTree(child), done(hello));
+    const timer = setTimeout(() => end({}), 15_000);
+    child.on("error", () => end({}));
+    child.on("close", () => end({}));
     child.stdin.on("error", () => {});
     lines(child.stdout, (line) => {
       try {
-        const event = JSON.parse(line) as { type: string; response?: { response?: { models?: { value: string; displayName: string; overflow?: boolean }[] } } };
-        const models = event.type === "control_response" ? event.response?.response?.models : undefined;
-        if (models?.length) end(models.map((model) => ({ id: model.value, label: model.displayName.replace(" (recommended)", "") })));
+        const event = JSON.parse(line) as { type: string; response?: { response?: ClaudeHello } };
+        if (event.type === "control_response" && event.response?.response) end(event.response.response);
       } catch {
         // Not for us.
       }
@@ -67,19 +69,34 @@ async function claudeModels(): Promise<ModelChoice[]> {
   });
 }
 
-async function codexModels(): Promise<ModelChoice[]> {
-  const peer = new Peer(["codex", "app-server"], homedir(), {}, { notice() {}, request: async () => ({}), closed() {} });
+async function claudeModels(): Promise<ModelChoice[]> {
+  const { models } = await helloClaude(homedir());
+  if (!models?.length) return ["Default", "Opus", "Sonnet", "Haiku"].map((label) => ({ id: label.toLowerCase(), label }));
+  return models.map((model) => ({ id: model.value, label: model.displayName.replace(" (recommended)", ""), ...(model.supportedEffortLevels?.length && { efforts: model.supportedEffortLevels }) }));
+}
+
+/** Asks Codex something without starting a conversation. */
+async function withCodex<T>(folder: string, otherwise: T, look: (peer: Peer) => Promise<T>): Promise<T> {
+  const peer = new Peer(["codex", "app-server"], folder, {}, { notice() {}, request: async () => ({}), closed() {} });
   try {
     await peer.call("initialize", { clientInfo: { name: "crowd_controll", title: "Crowd Controll", version: "2.0.0" }, capabilities: null }, 10_000);
     peer.tell("initialized");
-    const { data } = await peer.call<{ data: CodexModel[] }>("model/list", {}, 15_000);
-    return data.filter((model) => !model.hidden).map((model) => ({ id: model.id, label: model.displayName }));
+    return await look(peer);
   } catch {
-    return [];
+    return otherwise;
   } finally {
     peer.end();
   }
 }
+
+const codexModels = () =>
+  withCodex<ModelChoice[]>(homedir(), [], async (peer) => {
+    const { data } = await peer.call<{ data: CodexModel[] }>("model/list", {}, 15_000);
+    return data
+      .filter((model) => !model.hidden)
+      .sort((a, b) => Number(b.isDefault) - Number(a.isDefault))
+      .map((model) => ({ id: model.id, label: model.displayName, ...(model.supportedReasoningEfforts?.length && { efforts: model.supportedReasoningEfforts.map((item) => item.reasoningEffort) }) }));
+  });
 
 /** For programs that print one model per line. */
 async function listed(command: string[]): Promise<ModelChoice[]> {
@@ -106,6 +123,8 @@ const KNOWN: Known[] = [
       return code === 0 ? !/"loggedIn":\s*false/.test(out) : code === null ? null : false;
     },
     models: claudeModels,
+    can: ["plan", "aside", "gauge", "compact"],
+    commands: async (folder) => claudeCommands((await helloClaude(folder)).commands),
   },
   {
     id: "codex",
@@ -116,6 +135,8 @@ const KNOWN: Known[] = [
     open: openCodex,
     signedIn: async () => (await capture(["codex", "login", "status"])).code === 0,
     models: codexModels,
+    can: ["plan", "aside", "gauge", "compact"],
+    commands: (folder) => withCodex(folder, codexCommands([]), async (peer) => codexCommands(await skillsIn(peer, folder))),
   },
   {
     id: "antigravity",
@@ -126,6 +147,7 @@ const KNOWN: Known[] = [
     open: openAcp(["agy", "acp"], "agy login"),
     signedIn: async () => (await capture(["agy", "login", "--status"])).code === 0,
     models: () => listed(["agy", "models"]),
+    can: ["plan"],
   },
   {
     id: "grok",
@@ -136,6 +158,7 @@ const KNOWN: Known[] = [
     open: openAcp(["grok", "agent", "stdio"], "grok login"),
     signedIn: unknown,
     models: none,
+    can: ["plan"],
   },
   {
     id: "opencode",
@@ -146,6 +169,7 @@ const KNOWN: Known[] = [
     open: openAcp(["opencode", "acp"], "opencode auth login"),
     signedIn: unknown,
     models: () => listed(["opencode", "models"]),
+    can: ["plan"],
   },
   {
     id: "gemini",
@@ -156,6 +180,7 @@ const KNOWN: Known[] = [
     open: openAcp(["gemini", "--acp"], "gemini"),
     signedIn: unknown,
     models: none,
+    can: ["plan"],
   },
   {
     id: "cursor",
@@ -166,6 +191,7 @@ const KNOWN: Known[] = [
     open: openAcp(["cursor-agent", "acp"], "cursor-agent login"),
     signedIn: unknown,
     models: none,
+    can: ["plan"],
   },
   {
     id: "copilot",
@@ -176,6 +202,7 @@ const KNOWN: Known[] = [
     open: openAcp(["copilot", "--acp"], "copilot login"),
     signedIn: unknown,
     models: none,
+    can: ["plan"],
   },
 ];
 
@@ -185,6 +212,20 @@ export function openerFor(id: string, command: string[] | null): OpenDriver {
   const known = KNOWN.find((item) => item.id === id);
   if (!known) throw new Error("This computer runs an older version of Crowd Controll that does not know this agent. Update it.");
   return known.open;
+}
+
+/** A menu that opens again a moment later should not start a program each time. */
+const FRESH = 60_000;
+const asked = new Map<string, { at: number; list: Promise<Command[]> }>();
+export function commandsOf(harness: string, folder: string): Promise<Command[]> {
+  const known = KNOWN.find((item) => item.id === harness);
+  if (!known?.commands) return Promise.resolve([]);
+  const key = `${harness}:${folder}`;
+  const before = asked.get(key);
+  if (before && Date.now() - before.at < FRESH) return before.list;
+  const list = known.commands(folder);
+  asked.set(key, { at: Date.now(), list });
+  return list;
 }
 
 export async function probe(custom: CustomHarness[]): Promise<Harness[]> {
@@ -202,6 +243,7 @@ export async function probe(custom: CustomHarness[]): Promise<Harness[]> {
         signedIn,
         hint: signedIn === false ? known.login : null,
         models,
+        can: known.can,
       };
     }),
   );
@@ -217,6 +259,7 @@ export async function probe(custom: CustomHarness[]): Promise<Harness[]> {
         signedIn: null,
         hint: code === 0 ? null : `There is no program called ${program} on this computer.`,
         models: [],
+        can: item.command[0] === "acp:" ? ["plan"] : [],
         custom: true,
       };
     }),
@@ -234,4 +277,5 @@ const practice: Harness = {
   signedIn: true,
   hint: "No AI and no login. Follows a small script, to show how things work.",
   models: [],
+  can: ["plan", "aside"],
 };

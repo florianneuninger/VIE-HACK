@@ -9,7 +9,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { agentEnv } from "../env.ts";
 import { COMMENTS } from "../../shared/comments.ts";
-import { ALLOW, ALWAYS, REFUSE, clip, heldBy, type Driver, type Events, type LocalFile, type Outcome, type Setup } from "./driver.ts";
+import { ALLOW, ALWAYS, REFUSE, clip, heldBy, withPlan, type Driver, type Events, type LocalFile, type Outcome, type Setup } from "./driver.ts";
 
 class Stopped extends Error {}
 
@@ -204,25 +204,63 @@ export async function openPractice(setup: Setup, events: Events): Promise<Driver
     await say("Done. Look through what I changed, then merge it or tell me what should be different. For real work, start an agent like Claude Code or Codex.");
   }
 
+  /** What it would do, for someone to approve. A real agent looks at the code first, and so does this one. */
+  async function drawUp(wants: string, changes: string[]): Promise<string> {
+    const clock = existsSync(join(setup.folder, "tide.js"));
+    events.doing("Planning");
+    if (clock) {
+      await read("clock.js");
+      await read("tide.js");
+    }
+    await wait(400);
+    const left = clock && /(time left|high tide|how long|until)/i.test(wants);
+    const steps = left
+      ? ["Add `timeLeft` to `tide.js`. It counts the minutes until the next high tide.", "Print it at the end of the line in `clock.js`.", "Cover it with a test in `test/tide.test.js`."]
+      : [`Write down what you asked for in \`notes/${setup.name.toLowerCase().replace(/\W+/g, "-")}.md\`.`, "Change nothing else."];
+    const asked = wants.trim().split("\n")[0]!.slice(0, 160);
+    return [`## ${left ? "Show the time left" : "Leave a note"}`, `You asked for: *${asked}*`, "### Steps", [...steps, ...changes.map((change) => `Also: ${change}`)].map((step, index) => `${index + 1}. ${step}`).join("\n"), "### How I check it", left ? "All tests have to pass: `node --test`." : "You can read the note yourself."].join("\n\n");
+  }
+
   events.session(`practice-${turns}`);
+  const go = async (text: string, files: LocalFile[]): Promise<Outcome> => {
+    turns += 1;
+    events.session(`practice-${turns}`);
+    try {
+      await wait(300);
+      // The words behind the buttons "Carry on" and "Try again".
+      const before = /^please (carry on|try again)\.?$/i.test(text.trim()) ? unfinished.get(setup.folder) : undefined;
+      const job = before ?? { wants: text, digits: null };
+      unfinished.set(setup.folder, job);
+      await work(job.wants, job, files);
+      unfinished.delete(setup.folder);
+      return { outcome: "ready" };
+    } catch (error) {
+      return error instanceof Stopped ? { outcome: "stopped" } : { outcome: "failed", error: (error as Error).message };
+    } finally {
+      stop = null;
+    }
+  };
   return {
-    async send(text, _earlier, files): Promise<Outcome> {
-      turns += 1;
-      events.session(`practice-${turns}`);
-      try {
-        await wait(300);
-        // The words behind the buttons "Carry on" and "Try again".
-        const before = /^please (carry on|try again)\.?$/i.test(text.trim()) ? unfinished.get(setup.folder) : undefined;
-        const job = before ?? { wants: text, digits: null };
-        unfinished.set(setup.folder, job);
-        await work(job.wants, job, files);
-        unfinished.delete(setup.folder);
-        return { outcome: "ready" };
-      } catch (error) {
-        return error instanceof Stopped ? { outcome: "stopped" } : { outcome: "failed", error: (error as Error).message };
-      } finally {
-        stop = null;
-      }
+    send(text, _earlier, files, { planning }) {
+      if (!planning) return go(text, files);
+      const changes: string[] = [];
+      let first = true;
+      return withPlan(events, text, async (words, still) => {
+        if (!still) return { outcome: await go(text, files), plan: null };
+        // What someone wrote about the last one, without the words around it and what they quoted.
+        if (!first) changes.push(words.split("\n\n").slice(1, -1).join("\n").split("\n").filter((line) => !line.startsWith("> ")).join(" ").trim().slice(0, 300) || "look at it once more");
+        first = false;
+        try {
+          return { outcome: { outcome: "ready" }, plan: await drawUp(text, changes) };
+        } catch {
+          return { outcome: { outcome: "stopped" }, plan: null };
+        } finally {
+          stop = null;
+        }
+      });
+    },
+    async aside(question) {
+      return `I'm the practice agent, so I can't really answer “${question.trim().slice(0, 120)}”. An agent with AI tells you here what it knows, and its work goes on meanwhile.`;
     },
     interrupt: () => stop?.(),
     leash(next) {

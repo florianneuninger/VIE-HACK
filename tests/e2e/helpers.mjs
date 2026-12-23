@@ -1,7 +1,7 @@
 /** A real server in an empty home, with only the practice agent. */
 import { crc32, deflateSync } from "node:zlib";
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,6 +16,14 @@ export const freePort = () =>
       probe.close(() => done(port));
     });
   });
+
+/** What a server needs so that its Claude Code is the stand-in. */
+export function claudeStandIn() {
+  const home = mkdtempSync(join(tmpdir(), "crowd-claude-"));
+  symlinkSync(process.execPath, join(home, "node"));
+  writeFileSync(join(home, "claude"), `#!/bin/sh\nexec "${process.execPath}" "${join(root, "tests/e2e/fake-claude.mjs")}" "$@"\n`, { mode: 0o755 });
+  return { env: { CROWD_ONLY_PRACTICE: "", HOME: home, PATH: `${home}:/usr/bin:/bin` }, remove: () => rmSync(home, { recursive: true, force: true }) };
+}
 
 /** With `like`, starts again what an earlier server left behind: same data, same address. */
 export async function startServer({ team = false, env = {}, like } = {}) {

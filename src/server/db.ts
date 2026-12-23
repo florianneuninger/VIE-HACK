@@ -257,6 +257,11 @@ const MIGRATIONS: string[] = [
   -- The command that starts the project, to try out what an agent did.
   alter table projects add column run text not null default '';
   `,
+  `
+  -- How hard an agent thinks, and whether it shows a plan before it changes anything.
+  alter table agents add column effort text;
+  alter table agents add column planning integer not null default 0;
+  `,
 ];
 
 /** Without its database the server is of no use. The message says why, and what to do. */

@@ -286,10 +286,48 @@
   z-index: 30;
   top: calc(100% + 4px);
   left: 12px;
+  max-width: calc(100% - 24px);
 }
 .reply .write-offer {
   top: auto;
   bottom: calc(100% + 6px);
+}
+.write-offer[data-kind="command"],
+.write-offer[data-kind="value"] {
+  overflow-y: auto;
+  max-height: min(46vh, 348px);
+  scrollbar-width: thin;
+}
+.write-offer[data-kind="command"] {
+  right: 12px;
+}
+.write-offer[data-kind="value"] {
+  width: 340px;
+}
+.offer-command {
+  display: grid;
+  grid-template-columns: minmax(150px, 0.8fr) minmax(0, 2fr);
+  flex: 1;
+  align-items: baseline;
+  gap: 0 14px;
+  min-width: 0;
+}
+.offer-command .pop-help {
+  margin: 0;
+}
+.offer-command b,
+.write-hint b {
+  font-weight: 560;
+}
+.offer-hint {
+  color: var(--ink-3);
+}
+.write-hint {
+  padding: 8px 12px;
+  pointer-events: none;
+}
+.slash span {
+  font: 600 16px/1 var(--mono);
 }
 /* Someone holds a file over the page. This is where it goes. */
 [data-over] {
@@ -1491,7 +1529,11 @@
   grid-template-columns: minmax(0, 1fr);
   min-height: 0;
 }
-.agent[data-changes] .agent-body {
+/* It is right there already. */
+.agent[data-pane="plan"] .ask-read {
+  display: none;
+}
+.agent[data-pane] .agent-body {
   grid-template-columns: minmax(380px, 1fr) minmax(0, 1.05fr);
 }
 .agent-talk {
@@ -1747,6 +1789,7 @@ button.step:hover {
   font-weight: 400;
 }
 .reply {
+  container-type: inline-size;
   width: 100%;
   max-width: 748px;
   margin: 0 auto;
@@ -1755,6 +1798,26 @@ button.step:hover {
 .reply .write textarea {
   padding-top: 13px;
   font-size: 15px;
+}
+/* Several pickers get a line of their own, instead of one line each beside the buttons. */
+@container (max-width: 600px) {
+  .composer-foot:has(.composer-pickers > .picker ~ .picker) {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4px 8px;
+  }
+  .composer-pickers:has(> .picker ~ .picker) {
+    flex-basis: 100%;
+  }
+}
+@container (max-width: 400px) {
+  .composer-pickers:has(> .picker ~ .picker) .picker {
+    gap: 5px;
+    padding: 0 7px;
+  }
+  .composer-pickers:has(> .picker ~ .picker) .picker > svg:first-child {
+    display: none;
+  }
 }
 .reply-over {
   padding: 12px 0;
@@ -1792,23 +1855,259 @@ button.step:hover {
   color: var(--ink);
 }
 
-.changes {
+.pane {
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
   border-left: 1px solid var(--line);
 }
-.changes-head {
+.pane-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 2px;
   min-height: 46px;
   padding: 0 12px 0 18px;
 }
-.changes-head h2 {
+.pane-head h2 {
   font-size: 14px;
 }
+/* The tab says it already. */
+.pane-tabs + h2 {
+  display: none;
+}
+.pane-tabs {
+  overflow-x: auto;
+  min-width: 0;
+  margin: 8px 0 8px -8px;
+  scrollbar-width: none;
+}
+.pane-tabs button,
+.agent-tabs button {
+  flex: none;
+  white-space: nowrap;
+}
+.pane-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 22px 28px;
+  scrollbar-width: thin;
+}
+
+/* ---- the plan */
+.plan-text {
+  font-size: 15px;
+}
+.plan-text > .piece:first-child > :first-child {
+  margin-top: 0;
+}
+.plan-said {
+  margin-bottom: 14px;
+  padding-left: 12px;
+  box-shadow: inset 2px 0 var(--line-2);
+  color: var(--ink-2);
+}
+.plan-said[data-tone="good"] {
+  box-shadow: inset 2px 0 var(--good);
+}
+.plan-said b {
+  color: var(--ink);
+  font-weight: 580;
+}
+.plan-said .prose {
+  margin-top: 4px;
+  font-size: 13.5px;
+}
+.piece {
+  position: relative;
+}
+.plan-text > .piece {
+  margin-right: -10px;
+  padding-right: 36px;
+  border-radius: var(--r-s);
+}
+.plan-text li.piece {
+  padding-right: 26px;
+}
+.plan-text li li.piece {
+  padding-right: 0;
+}
+.piece-add {
+  position: absolute;
+  top: -3px;
+  right: 0;
+  opacity: 0;
+}
+.plan-text > .piece > .piece-add {
+  right: 10px;
+}
+.plan-text li li.piece > .piece-add {
+  right: 26px;
+}
+.piece:hover > .piece-add,
+.piece-add:focus-visible,
+.piece[data-noted] > .piece-add {
+  opacity: 1;
+}
+.piece-notes {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 12px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.piece-notes p {
+  margin: 0;
+}
+.plan-edit {
+  flex: 1;
+  min-height: 0;
+  margin: 0 12px;
+  padding: 14px 16px;
+  border: 0;
+  border-radius: var(--r);
+  outline: 0;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line-2);
+  font: 400 13px/1.65 var(--mono);
+  resize: none;
+}
+.plan-edit:focus-visible {
+  box-shadow: 0 0 0 1.5px var(--ink);
+}
+.plan-foot {
+  display: grid;
+  gap: 10px;
+  padding: 14px 20px 20px;
+  border-top: 1px solid var(--line);
+}
+.plan-pane:has(.plan-edit) .plan-foot {
+  border-top: 0;
+}
+.plan-foot .ask-options {
+  align-items: center;
+}
+.plan-then {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 6px;
+}
+.plan-revise {
+  display: grid;
+  gap: 10px;
+}
+.plan-revise textarea {
+  min-height: 0;
+  max-height: 34vh;
+  field-sizing: content;
+}
+.ask-steps {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 22px;
+  line-height: 1.5;
+  list-style: decimal;
+}
+.ask-steps .ask-more {
+  list-style: none;
+}
+.ask-note {
+  overflow: hidden;
+  flex-basis: 100%;
+  max-height: 9.5em;
+  color: var(--ink-2);
+}
+.ask-note .prose {
+  font-size: 13.5px;
+}
+.note-fresh {
+  padding-top: 16px;
+  border-top: 1px dashed var(--line-2);
+}
+
+/* ---- questions on the side */
+.asides {
+  display: grid;
+  gap: 22px;
+}
+.aside-ask {
+  margin-bottom: 6px;
+  font-weight: 600;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.aside-form {
+  display: flex;
+  gap: 8px;
+  padding: 10px 20px 20px;
+}
+.aside-form .input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ---- how full it is */
+.gauge {
+  display: grid;
+  align-content: start;
+  gap: 28px;
+}
+.gauge section {
+  display: grid;
+  gap: 12px;
+}
+.gauge h3 {
+  font-size: 15px;
+  font-weight: 620;
+}
+.share {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px 12px;
+}
+.share-bar {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--sunken);
+}
+.share-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--ink);
+}
+.share-parts {
+  display: grid;
+  gap: 9px;
+  padding: 2px 0 4px;
+}
+.share[data-thin] {
+  gap: 3px 12px;
+  font-size: 13.5px;
+}
+.share[data-thin] .share-bar {
+  height: 3px;
+}
+.share[data-thin] .share-bar i {
+  background: var(--ink-3);
+}
+.gauge-servers li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+}
+.gauge-servers li > :last-child {
+  flex: none;
+}
+
 .changes-hint {
   flex: 1;
   margin: 0 8px;
@@ -2123,6 +2422,9 @@ button.step:hover {
   .composer-short {
     display: inline;
   }
+  .offer-command {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .find .pop-item {
     flex-wrap: wrap;
     row-gap: 1px;
@@ -2211,22 +2513,36 @@ button.step:hover {
   .settings-inline {
     flex-wrap: wrap;
   }
-  .agent[data-changes] .agent-body {
+  .agent[data-pane] .agent-body {
     grid-template-columns: minmax(0, 1fr);
   }
+  .agent[data-pane="plan"] .ask-read {
+    display: inline-flex;
+  }
   .agent-tabs {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
+    display: flex;
+    flex: none;
+    overflow-x: auto;
     margin: 10px 16px 0;
+    scrollbar-width: none;
+  }
+  .agent-tabs button {
+    flex: 1 0 auto;
+  }
+  .pane-tabs {
+    display: none;
+  }
+  .pane-tabs + h2 {
+    display: block;
   }
   .changes-bar {
     display: flex;
   }
-  .agent[data-side="talk"] .changes,
-  .agent[data-side="changes"][data-changes] .agent-talk {
+  .agent[data-side="talk"] .pane,
+  .agent[data-side="pane"] .agent-talk {
     display: none;
   }
-  .changes {
+  .pane {
     border-left: 0;
   }
 }
@@ -2398,8 +2714,13 @@ button.step:hover {
   .reply .write textarea,
   .project .write textarea,
   .note-new textarea,
+  .plan-edit,
   .task-notes {
     font-size: 16px;
+  }
+  /* Nothing to hover with. */
+  .piece-add {
+    opacity: 0.55;
   }
   /* These look as small as before, but the area around them counts too. */
   .topbar .brand,

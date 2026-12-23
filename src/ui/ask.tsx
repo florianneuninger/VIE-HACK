@@ -1,13 +1,17 @@
 "use client";
 /** A question only a person can answer. The same card everywhere: home, board and conversation. */
 import { CheckCircle, Circle, Square, CheckSquare } from "@phosphor-icons/react";
+import Link from "next/link";
 import { useState } from "react";
+import { gist } from "../shared/comments";
 import type { Agent, Answer, Ask } from "../shared/types";
 import { act } from "./api";
-import { Button } from "./parts";
+import { Markdown } from "./markdown";
+import { Button, withCode } from "./parts";
 import { attempt } from "./store";
 
-export function AskCard({ agent, ask }: { agent: Agent; ask: Ask }) {
+/** `onRead` opens a plan next to the conversation. Elsewhere it is a link to there. */
+export function AskCard({ agent, ask, onRead }: { agent: Agent; ask: Ask; onRead?: () => void }) {
   const [sent, setSent] = useState(false);
   const answer = async (given: Answer) => {
     setSent(true);
@@ -18,9 +22,46 @@ export function AskCard({ agent, ask }: { agent: Agent; ask: Ask }) {
   const off = sent || agent.away;
   return (
     <>
-      {ask.kind === "permission" ? <Permission agent={agent} ask={ask} sent={off} answer={answer} /> : <Questions key={ask.id} ask={ask} sent={off} answer={answer} />}
+      {ask.kind === "plan" ? <PlanCard agent={agent} ask={ask} sent={off} answer={answer} onRead={onRead} /> : ask.kind === "permission" ? <Permission agent={agent} ask={ask} sent={off} answer={answer} /> : <Questions key={ask.id} ask={ask} sent={off} answer={answer} />}
       {agent.away && <p className="ask-away">Its computer is offline. You can answer when it is back.</p>}
     </>
+  );
+}
+
+/** `answer` is missing for those who may only read. */
+export function PlanCard({ agent, ask, sent, answer, onRead }: { agent: Agent; ask: Ask; sent?: boolean; answer?: (given: Answer) => Promise<void>; onRead?: () => void }) {
+  const { title, steps, more } = gist(ask.detail ?? "");
+  const yes = ask.options.find((option) => option.tone === "yes");
+  return (
+    <div className="ask ask-plan">
+      <p className="ask-title">
+        {agent.name} has a plan{title && `: ${title}`}
+      </p>
+      {!onRead && steps.length > 0 && (
+        <ol className="ask-steps">
+          {steps.map((step, index) => (
+            <li key={index}>{withCode(step)}</li>
+          ))}
+          {more > 0 && <li className="quiet ask-more">and {more} more</li>}
+        </ol>
+      )}
+      <div className="ask-options">
+        {answer && yes && (
+          <Button look="main" disabled={sent} onClick={() => answer({ option: yes.id })}>
+            {yes.label}
+          </Button>
+        )}
+        {onRead ? (
+          <Button className="ask-read" onClick={onRead}>
+            Read the plan
+          </Button>
+        ) : (
+          <Link className="btn btn-line" href={`/a/${agent.id}`}>
+            Read the plan
+          </Link>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -141,7 +182,24 @@ function Questions({ ask, sent, answer }: { ask: Ask; sent: boolean; answer: (gi
 }
 
 /** What was asked and what the person said, once it is settled. */
-export function AskDone({ ask, answer, by }: { ask: Ask; answer: Answer | undefined; by: string | null }) {
+export function AskDone({ ask, answer, by, onRead }: { ask: Ask; answer: Answer | undefined; by: string | null; onRead?: () => void }) {
+  if (ask.kind === "plan") {
+    const approved = ask.options.find((option) => option.id === answer?.option)?.tone === "yes";
+    return (
+      <div className="ask-done">
+        <button type="button" className="text-link" onClick={onRead}>
+          {gist(ask.detail ?? "").title ?? "The plan"}
+        </button>
+        <b>{!answer ? "Not answered" : approved ? (answer.plan ? "Approved with changes" : "Approved") : "Sent back"}</b>
+        {by && <span className="quiet">{by}</span>}
+        {answer?.note && (
+          <div className="ask-note">
+            <Markdown text={answer.note} />
+          </div>
+        )}
+      </div>
+    );
+  }
   const words = !answer
     ? "Not answered"
     : ask.kind === "permission"

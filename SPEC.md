@@ -12,7 +12,7 @@ Einen eigenen Agent gibt es nicht. Claude Code, Codex, Antigravity und die ander
 
 - **Home.** Oben das Feld für die nächste Aufgabe. Darunter **Your turn**: alles, was auf einen selbst wartet. Fragen lassen sich gleich dort beantworten.
 - **Projekt.** Aufgaben als Board oder als Map, die zeigt, was wovon abhängt.
-- **Agent.** Links das Gespräch, rechts die Änderungen. Unten merged man oder sagt, was anders werden soll.
+- **Agent.** Links das Gespräch, rechts der Plan, die Änderungen, Fragen nebenbei und wie voll das Gedächtnis ist. Unten merged man oder sagt, was anders werden soll.
 - **Settings.** Man selbst, Team, Computer, Agents, GitHub.
 
 Orange heißt immer und nur: Du bist dran. Jeder Agent hat ein eigenes Gesicht, das seine Stimmung zeigt, damit man ihn überall wiedererkennt.
@@ -21,6 +21,7 @@ Orange heißt immer und nur: Du bist dran. Jeder Agent hat ein eigenes Gesicht, 
 
 - Jeder Agent arbeitet in einem eigenen Git-Worktree auf einem eigenen Branch, nie auf dem Hauptbranch.
 - Ändern zwei Agents dieselbe Datei, entscheidet ein Mensch: Einer behält sie und der andere nimmt seinen Teil zurück, oder beide dürfen. Bis dahin ist es eine Warnung und blockiert nicht.
+- Wer erst einen Plan zeigen soll, ändert vorher nichts und startet keine Helfer, auch mit **Don't ask**.
 - Eine Datei, die einem Agent zugesprochen wurde, ist für die anderen gesperrt.
 - Gespräche sind privat, bis man sie teilt. Alle sehen, wer woran arbeitet und an welchen Dateien.
 - Passt eine Arbeit nicht mehr auf den Hauptbranch, bleibt dieser unberührt. Der Agent bekommt den Auftrag, die Konflikte zu lösen.
@@ -73,6 +74,12 @@ Zu einem Pull Request merkt sich der Server, welchen Stand aller Dateien er zule
 
 Ein Treiber übersetzt ein Programm in gemeinsame Ereignisse: Text, Schritt, Plan, Frage, Ende. Es gibt fünf: `claude.ts` (Stream-JSON), `codex.ts` (App-Server), `acp.ts` ([Agent Client Protocol](https://agentclientprotocol.com), für alle anderen bekannten), `plain.ts` (irgendein Befehl) und `practice.ts` (ein festes Skript ohne KI, zum Ausprobieren und Testen). Ein weiteres Programm mit ACP ist ein Eintrag in `harnesses.ts`.
 
+Ein Plan ist eine Frage der Art `plan`, mit dem Plan als Markdown. Beantwortet wird sie noch in derselben Runde: ja, ja mit einer von Hand geänderten Fassung (`plan`), oder nein mit dem, was anders werden soll (`note`). Wer stattdessen einfach schreibt, will etwas anderes im Plan. Claude Code kennt das selbst (`ExitPlanMode`). Codex, ACP und der Übungs-Agent beenden ihre Runde mit dem Plan; dort stellt der Treiber die Frage und beginnt danach die nächste Runde (`withPlan` in `driver.ts`). ACP hat dafür nichts im Protokoll, deshalb bittet der Treiber um einen Plan und lehnt Änderungen so lange ab.
+
+Modell, Denkaufwand und „erst planen“ (`effort`, `planning` in der Tabelle `agents`) gehen mit jeder Nachricht mit (`Manner`), gelten also ab der nächsten. Welche Stufen es gibt, sagt das Programm selbst.
+
+Was man nach einem `/` tippt, steht in `src/shared/commands.ts`. Zuerst kommt, was die App selbst macht, dann was das Programm mitbringt (`commands` im Protokoll, je Ordner eine Minute gemerkt). Alles andere geht als Text an das Programm, und zwar allein, denn ein Befehl wirkt nur am Anfang einer Nachricht. Eine Frage mit `/btw` beantwortet Claude Code selbst, bei Codex eine Kopie des Gesprächs, die niemand aufhebt. Sie steht in keinem Gespräch und in keiner Datenbank, nur im Browser. `/clear` vergisst die Sitzung des Programms, das Gespräch bleibt lesbar.
+
 Claude Code kann nach dem Ende einer Runde von selbst weitermachen, wenn etwas im Hintergrund fertig wird. Laufen noch eigene Helfer, bleibt die Runde deshalb offen. Läuft nur noch ein Befehl, endet sie, denn der läuft vielleicht für immer. Meldet er sich später doch, beginnt eine neue Runde (`again` im Protokoll). Wer gestoppt wurde, fängt nie von selbst wieder an.
 
 Jeder Agent bekommt dazu Werkzeuge für das Board: Plan lesen, Aufgaben anlegen und ändern, Dateien reservieren und freigeben, einem Agent schreiben, einen Helfer starten, einen Menschen fragen.
@@ -93,6 +100,7 @@ Ruhig und hell, mit einem dunklen Gegenstück. Die Farben kommen aus dem [Brand 
 
 - Antigravity, Grok Build, OpenCode, Gemini CLI, Cursor und Copilot sind gegen ein Testprogramm auf Basis der offiziellen Protokoll-Bibliothek geprüft, noch nicht mit den echten Programmen.
 - GitHub: Anmelden, Repositories, Issues und der Stand von Pull Requests sind gegen das echte GitHub geprüft. Pushen, Öffnen und Mergen nur gegen einen Nachbau.
+- Planen, Denkaufwand, Befehle und Fragen nebenbei sind mit dem echten Claude Code (2.1.356) und dem echten Codex (0.155.1) geprüft. Bei den Agents über ACP nur mit dem Testprogramm.
 - Benachrichtigungen sind mit Chrome und dem echten Push-Dienst geprüft, noch nicht auf einem iPhone.
 - Windows ist nicht geprüft. Dort hilft WSL.
 - Die macOS-App ist nur für den eigenen Computer signiert. Zum Weitergeben braucht sie einen Developer Account.

@@ -1,8 +1,8 @@
 /** Codex, through its app server. */
-import type { Leash, StepKind } from "../../shared/types.ts";
+import { commandIn } from "../../shared/commands.ts";
+import type { Command, Gauge, Leash, StepKind } from "../../shared/types.ts";
 import { Peer, RpcError } from "../peer.ts";
-import { ALLOW, ALWAYS, REFUSE, clip, firstLine, reminded, short, type Driver, type Events, type NewItem, type Outcome, type Setup } from "./driver.ts";
-
+import { ALLOW, ALWAYS, REFUSE, clip, firstLine, reminded, short, withPlan, type Driver, type Events, type Manner, type NewItem, type Outcome, type Setup } from "./driver.ts";
 
 interface CodexItem {
   type: string;
@@ -25,7 +25,36 @@ export interface CodexModel {
   displayName: string;
   isDefault: boolean;
   hidden: boolean;
+  supportedReasoningEfforts?: { reasoningEffort: string }[];
 }
+
+interface Skill {
+  name: string;
+  description: string;
+  shortDescription?: string;
+  path: string;
+  enabled: boolean;
+}
+
+/** Its own terminal has these built in. Here they are a request each. */
+const BUILT_IN: Command[] = [
+  { name: "review", about: "Looks for mistakes in what was changed", hint: "<what to look at>" },
+  { name: "init", about: "Writes an AGENTS.md with what agents should know about this project" },
+];
+const INIT = "Write a file called AGENTS.md for this repository: a short guide for agents and people who work on it. Look at the code first. Cover how the project is laid out, how to build, run and test it, the style of the code, and anything that is easy to get wrong. If there is one already, improve it.";
+const SIDEWAYS = "This is a question on the side, while the work goes on elsewhere. Answer it briefly, from what you know of this conversation and the project. Do not carry on with the task, and change nothing.";
+
+export const codexCommands = (skills: Skill[]): Command[] => [...BUILT_IN, ...skills.filter((skill) => skill.enabled && !BUILT_IN.some((item) => item.name === skill.name.toLowerCase())).map((skill) => ({ name: skill.name.toLowerCase(), about: firstLine(skill.shortDescription || skill.description, 160) }))];
+
+/** What it can do in this folder, asked through a line that is open already. */
+export const skillsIn = (peer: Peer, folder: string): Promise<Skill[]> =>
+  peer.call<{ data: { skills: Skill[] }[] }>("skills/list", { cwds: [folder] }, 20_000).then(
+    ({ data }) => data.flatMap((entry) => entry.skills),
+    () => [],
+  );
+
+/** 300 minutes read better as 5 hours. */
+const span = (minutes: number | null | undefined): string => (!minutes ? "Limit" : minutes >= 10_000 ? "This week" : minutes >= 1440 ? (minutes < 2880 ? "Today" : `${Math.round(minutes / 1440)} days`) : `${Math.round(minutes / 60)} hours`);
 
 /** "/bin/zsh -lc 'npm test'" reads better as "npm test". */
 function plain(command: string): string {
@@ -70,8 +99,14 @@ export async function openCodex(setup: Setup, events: Events): Promise<Driver> {
   let thread: string | null = null;
   let fresh = true;
   let turnId: string | null = null;
-  let running: { done(outcome: Outcome): void; stopping: boolean; problem: string | null } | null = null;
-  let model = setup.model;
+  let running: { done(outcome: Outcome): void; stopping: boolean; problem: string | null; plan: string | null } | null = null;
+  let manner: Manner = setup;
+  /** What the person set it to themselves, for when nobody says anything else here. */
+  let usual = { model: null as string | null, effort: null as string | null };
+  let skills: Skill[] = [];
+  let used: { used: number; max: number } | null = null;
+  /** Questions on the side. Each has a copy of the conversation to itself. */
+  const sideways = new Map<string, { text: string; done(text: string): void; fail(error: Error): void }>();
 
   const finish = (outcome: Outcome) => {
     const current = running;
@@ -98,8 +133,24 @@ export async function openCodex(setup: Setup, events: Events): Promise<Driver> {
 
   const patches = new Map<string, CodexItem>();
   const peer = new Peer(["codex", "app-server"], setup.folder, {}, {
-    closed: (reason) => finish({ outcome: "failed", error: reason }),
+    closed: (reason) => {
+      for (const side of sideways.values()) side.fail(new Error(reason));
+      sideways.clear();
+      finish({ outcome: "failed", error: reason });
+    },
     notice(method, params) {
+      const side = sideways.get(params.threadId as string);
+      if (side) {
+        const said = params.item as CodexItem | undefined;
+        if (method === "item/completed" && said?.type === "agentMessage" && said.text?.trim()) side.text = said.text;
+        else if (method === "turn/completed") {
+          sideways.delete(params.threadId as string);
+          const { error } = params.turn as { error?: { message?: string } | null };
+          if (side.text) side.done(side.text);
+          else side.fail(new Error(readable(error?.message) ?? "Codex had no answer to that."));
+        }
+        return;
+      }
       // Codex can have helpers of its own, in threads of their own. What they say stays inside.
       if (thread && typeof params.threadId === "string" && params.threadId !== thread) return;
       const item = params.item as CodexItem | undefined;
@@ -107,14 +158,21 @@ export async function openCodex(setup: Setup, events: Events): Promise<Driver> {
       else if (method === "item/agentMessage/delta") events.delta(params.itemId as string, params.delta as string);
       else if (method === "item/started" && item) {
         if (item.type === "agentMessage") events.doing("Writing");
-        else if (item.type === "reasoning") events.doing("Thinking");
+        else if (item.type === "reasoning") events.doing(manner.planning ? "Planning" : "Thinking");
+        else if (item.type === "plan") events.doing("Writing the plan");
+        else if (item.type === "contextCompaction") events.doing("Summing up the conversation");
         else {
           if (item.type === "fileChange") patches.set(item.id, item);
           step(item, false);
         }
       } else if (method === "item/completed" && item) {
         if (item.type === "agentMessage" && item.text?.trim()) events.item({ id: item.id, kind: "agent", text: item.text });
+        else if (item.type === "plan" && running) running.plan = item.text ?? null;
+        else if (item.type === "contextCompaction") events.item({ id: item.id, kind: "note", text: "Summed up the conversation so far." });
         else step(item, true);
+      } else if (method === "thread/tokenUsage/updated") {
+        const { last, modelContextWindow } = params.tokenUsage as { last?: { totalTokens: number }; modelContextWindow?: number | null };
+        if (last && modelContextWindow) used = { used: last.totalTokens, max: modelContextWindow };
       } else if (method === "turn/plan/updated") {
         const plan = (params.plan as { step: string; status: string }[]).map((entry) => ({
           text: entry.step,
@@ -185,8 +243,9 @@ export async function openCodex(setup: Setup, events: Events): Promise<Driver> {
   });
 
   try {
-    await peer.call("initialize", { clientInfo: { name: "crowd_controll", title: "Crowd Controll", version: "2.0.0" }, capabilities: null }, 30_000);
+    await peer.call("initialize", { clientInfo: { name: "crowd_controll", title: "Crowd Controll", version: "2.0.0" }, capabilities: { experimentalApi: true } }, 30_000);
     peer.tell("initialized");
+    let { model } = setup;
     if (!model) {
       // The person's own default may be a model their plan no longer has.
       const { config } = await peer.call<{ config: { model?: string | null } }>("config/read", { cwd: setup.folder }, 10_000).catch(() => ({ config: {} as { model?: string } }));
@@ -201,35 +260,65 @@ export async function openCodex(setup: Setup, events: Events): Promise<Driver> {
       developerInstructions: setup.instructions,
       config: { "mcp_servers.crowd": { ...setup.board, startup_timeout_sec: 30, default_tools_approval_mode: "approve" } },
     };
-    const opened = setup.session
-      ? await peer.call<{ thread: { id: string } }>("thread/resume", { threadId: setup.session, ...common }, 60_000).catch(() => null)
-      : null;
-    thread = (opened ?? (await peer.call<{ thread: { id: string } }>("thread/start", common, 60_000))).thread.id;
+    type Opened = { thread: { id: string }; model?: string; reasoningEffort?: string | null };
+    const opened = setup.session ? await peer.call<Opened>("thread/resume", { threadId: setup.session, ...common }, 60_000).catch(() => null) : null;
+    const now = opened ?? (await peer.call<Opened>("thread/start", common, 60_000));
+    thread = now.thread.id;
+    usual = { model: setup.model ? null : (now.model ?? model), effort: now.reasoningEffort ?? null };
     fresh = !opened;
+    void skillsIn(peer, setup.folder).then((found) => (skills = found));
     if (thread !== setup.session) events.session(thread);
   } catch (error) {
     peer.end();
     throw error;
   }
 
+  /** One turn, from whatever starts it until Codex says it is over. */
+  const turn = (method: string, params: Record<string, unknown>) =>
+    new Promise<{ outcome: Outcome; plan: string | null }>((resolve) => {
+      const mine = { done: (outcome: Outcome) => resolve({ outcome, plan: mine.plan }), stopping: false, problem: null, plan: null as string | null };
+      running = mine;
+      peer.call(method, { threadId: thread, ...params }).catch((error: Error) => finish({ outcome: "failed", error: readable(error.message) ?? error.message }));
+    });
+
+  /** Model, effort, and whether it plans. Has to be said every time, or it stays the way it was. */
+  const how = (planning: boolean) => {
+    const model = manner.model ?? usual.model;
+    const effort = manner.effort ?? usual.effort;
+    return { ...(model && { model, collaborationMode: { mode: planning ? "plan" : "default", settings: { model, reasoning_effort: effort, developer_instructions: null } } }), ...(effort && { effort }) };
+  };
+
+  const talk = (input: unknown[], planning: boolean) =>
+    turn("turn/start", {
+      input,
+      ...how(planning),
+      // While it plans, nobody has said yes to anything yet.
+      approvalPolicy: policy(planning && leash === "off" ? "normal" : leash),
+      sandboxPolicy: planning
+        ? { type: "readOnly" }
+        : leash === "off"
+          ? { type: "dangerFullAccess" }
+          : { type: "workspaceWrite", writableRoots: [], networkAccess: false, excludeTmpdirEnvVar: false, excludeSlashTmp: false },
+    });
+
   return {
-    send(text, earlier, files) {
-      return new Promise<Outcome>((resolve) => {
-        running = { done: resolve, stopping: false, problem: null };
-        const message = fresh ? reminded(text, earlier) : text;
-        fresh = false;
-        peer
-          .call("turn/start", {
-            threadId: thread,
-            input: [...files.flatMap(({ path, picture }) => (picture ? [{ type: "localImage", path }] : [])), { type: "text", text: message, text_elements: [] }],
-            approvalPolicy: policy(leash),
-            sandboxPolicy:
-              leash === "off"
-                ? { type: "dangerFullAccess" }
-                : { type: "workspaceWrite", writableRoots: [], networkAccess: false, excludeTmpdirEnvVar: false, excludeSlashTmp: false },
+    async send(text, earlier, files, wanted) {
+      manner = wanted;
+      const command = files.length === 0 ? commandIn(text) : null;
+      if (command?.name === "compact") return (await turn("thread/compact/start", {})).outcome;
+      if (command?.name === "review") return (await turn("review/start", { target: command.rest ? { type: "custom", instructions: command.rest } : { type: "uncommittedChanges" } })).outcome;
+      const skill = command && skills.find((item) => item.enabled && item.name.toLowerCase() === command.name);
+      const words = skill ? `$${skill.name} ${command.rest}`.trim() : command?.name === "init" ? `${INIT}${command.rest && `\n\n${command.rest}`}` : text;
+      const message = fresh ? reminded(words, earlier) : words;
+      fresh = false;
+      const along: unknown[] = [...files.flatMap(({ path, picture }) => (picture ? [{ type: "localImage", path }] : [])), ...(skill ? [{ type: "skill", name: skill.name, path: skill.path }] : [])];
+      const say = (said: string, planning: boolean) => talk([...along.splice(0), { type: "text", text: said, text_elements: [] }], planning);
+      return wanted.planning
+        ? withPlan(events, message, (said, planning) => {
+            manner = { ...manner, planning };
+            return say(said, planning);
           })
-          .catch((error: Error) => finish({ outcome: "failed", error: readable(error.message) ?? error.message }));
-      });
+        : (await say(message, false)).outcome;
     },
     interrupt() {
       if (!running) return;
@@ -245,6 +334,30 @@ export async function openCodex(setup: Setup, events: Events): Promise<Driver> {
       peer.end();
     },
     gone: () => peer.over,
+    commands: () => codexCommands(skills),
+    async aside(question) {
+      const model = manner.model ?? usual.model;
+      const { thread: side } = await peer.call<{ thread: { id: string } }>("thread/fork", { threadId: thread, ephemeral: true, excludeTurns: true, model, approvalPolicy: "never", sandbox: "read-only" }, 30_000);
+      return new Promise<string>((done, fail) => {
+        sideways.set(side.id, { text: "", done, fail });
+        peer.call("turn/start", { threadId: side.id, input: [{ type: "text", text: `${SIDEWAYS}\n\n${question}`, text_elements: [] }], ...how(false) }).catch((error: Error) => {
+          sideways.delete(side.id);
+          fail(new Error(readable(error.message) ?? error.message));
+        });
+      });
+    },
+    async gauge(): Promise<Gauge> {
+      type Window = { usedPercent: number; windowDurationMins?: number | null; resetsAt?: number | null } | null;
+      const [limits, servers] = await Promise.all([
+        peer.call<{ rateLimits?: { primary?: Window; secondary?: Window } }>("account/rateLimits/read", {}, 20_000).catch(() => null),
+        peer.call<{ data: { name: string; toolsError?: unknown; authStatus?: string }[] }>("mcpServerStatus/list", {}, 20_000).catch(() => null),
+      ]);
+      return {
+        context: used && { ...used, parts: [] },
+        limits: [limits?.rateLimits?.primary, limits?.rateLimits?.secondary].flatMap((item) => (item ? [{ label: span(item.windowDurationMins), percent: item.usedPercent, resets: item.resetsAt ? new Date(item.resetsAt * 1000).toISOString() : null }] : [])),
+        servers: (servers?.data ?? []).map((item) => ({ name: item.name, state: item.authStatus === "notLoggedIn" ? "login" : item.toolsError ? "failed" : "on" })),
+      };
+    },
   };
 }
 
